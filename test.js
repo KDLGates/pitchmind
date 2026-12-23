@@ -69,7 +69,91 @@ check('taking a nucleus folds that mind into yours', () => {
   for (let t = 0; t < 1200 && R.alive; t++) { S.m[n.i] = 10; for (const i of [n.i + 1, n.i + 2]) S.m[i] = 10; G.step(S); }
   assert(!R.alive); assert.equal(S.o[r.i], 1);
 });
-check('save and load carry on identically', () => {
+const grown = (S, k, type, i) => { S.minds[k].min = S.minds[k].heat = 500; const r = G.build(S, k, type, i); assert(r.ok, r.err); const b = G.getB(S, S.b[i]); b.prog = 1; return b; };
+// A wall of rival tar five cells from your spire
+function facing() {
+  const { S, n } = bridged(); const spire = grown(S, 1, 'spire', at(n.x + 9, n.y));
+  for (let i = 0; i < G.N; i++) if (S.o[i] === 1 && i % G.W > n.x + 9) { S.o[i] = 0; S.m[i] = 0; }
+  const foe = at(n.x + 14, n.y); S.o[foe] = 2; S.m[foe] = 9; S.d[foe] = 0;
+  return { S, n, spire, foe };
+}
+check('a spire leaves rivals alone until it is stoked, and pays heat to hit them', () => {
+  let { S, spire, foe } = facing(); S.minds[1].heat = 50; run(S, 3); assert.equal(S.shots.length, 0); assert.equal(S.minds[1].heat, 50);
+  assert(G.stoke(S, 1, spire.id).on); S.o[foe] = 2; S.m[foe] = 9; S.d[foe] = 0; run(S, 1); assert(S.m[foe] < 8 && S.minds[1].heat < 50);
+});
+check('stoked organs go cold when the heat runs out, and relight', () => {
+  const { S, n } = bridged(), h = grown(S, 1, 'heart', at(n.x + 4, n.y)); S.minds[1].heat = 1; G.stoke(S, 1, h.id); run(S, 1); assert(h.lit);
+  run(S, 2); assert(!h.lit && h.stoke && S.minds[1].heat === 0); S.minds[1].heat = 20; run(S, 0.5); assert(h.lit);
+});
+check('a stoked ganglion halves the pace of drifting', () => {
+  const { S, n } = bridged(), g = grown(S, 1, 'ganglion', at(n.x + 4, n.y)); G.stoke(S, 1, g.id); run(S, 0.3);
+  G.cut(S, 1, n.x + 9, n.y - 3, n.x + 9, n.y + 3); run(S, 20); assert.equal(S.woken, 0); run(S, 10); assert.equal(S.woken, 1);
+});
+check('choosing one adaptation of a pair turns the other down', () => {
+  const { S, n } = bridged(); grown(S, 1, 'ganglion', at(n.x + 4, n.y)); assert(G.research(S, 1, 'caustic').ok);
+  assert.equal(G.canResearch(S, 1, 'basalt'), 'Turned down'); run(S, 21); assert(S.minds[1].tech.caustic); assert.equal(G.canResearch(S, 1, 'basalt'), 'Turned down');
+});
+check('a woken piece grows what you turned down, and taking it teaches you', () => {
+  const { S, n } = bridged(); S.minds[1].tech.caustic = true; G.cut(S, 1, n.x + 9, n.y - 3, n.x + 9, n.y + 3); run(S, 15);
+  const R = S.minds.find(m => m && m.parent === 1); assert.equal(R.research.id, 'basalt'); R.ai = false; R.pulls = [];
+  R.research.t = 74.5; run(S, 1); assert(R.tech.basalt);
+  const r = nucOf(S, R.id); r.hp = 0.01;
+  for (let t = 0; t < 50 && R.alive; t++) { S.m[r.i] = 0.25; for (const j of [r.i + 1, r.i - 1, r.i + G.W, r.i - G.W]) { S.o[j] = 1; S.m[j] = 10; S.d[j] = 0; } G.step(S); }
+  assert(!R.alive && S.minds[1].tech.basalt && S.minds[1].tech.caustic);
+});
+check('ore runs out, a lode does not', () => {
+  const { S, n } = bridged(), a = at(n.x + 17, n.y), b = at(n.x + 17, n.y + 2); S.ore[a] = 1; S.ter[b] = G.LODE; run(S, 20); assert.equal(S.ore[a], 0);
+  const was = S.minds[1].min; run(S, 10); assert(S.minds[1].min > was + 0.6);
+});
+check('a husk asks once, and listening adds a pull', () => {
+  const { S, n } = bridged(); S.husks = [{ i: at(n.x + 17, n.y), x: n.x + 17, y: n.y, by: 0 }]; run(S, 1); assert.equal(S.offers.length, 1);
+  G.useHusk(S, 1, 'listen'); run(S, 1); assert.equal(S.offers.length, 0); assert.equal(G.maxPulls(S, 1), 3);
+});
+check('with every pull in use, a new one moves a full one first', () => {
+  const S = quiet(G.newGame(5, 'standard')), n = nucOf(S, 1); G.setPull(S, 1, n.x + 6, n.y); G.setPull(S, 1, n.x, n.y); run(S, 0.2);
+  S.minds[1].pulls[1].fill = 1; const keep = S.minds[1].pulls[0]; const r = G.setPull(S, 1, n.x, n.y + 5); assert.equal(r.moved, 2); assert(S.minds[1].pulls.includes(keep));
+});
+check('every map has lodes and husks out of reach of both starts', () => {
+  for (let s = 1; s <= 20; s++) { const S = G.newGame(s * 31, 'standard'); assert(S.husks.length >= 2 && S.ter.filter(t => t === G.LODE).length >= 6, 'seed ' + s * 31); }
+});
+check('dissolving an organ returns half its mineral', () => {
+  const { S, n } = bridged(), h = grown(S, 1, 'heart', at(n.x + 4, n.y)); const was = S.minds[1].min; assert.equal(G.dissolve(S, 1, h.id).got, 15); assert.equal(S.minds[1].min, was + 15);
+});
+// Cut the far blob loose and let it wake
+function lost(organ) {
+  const { S, n } = bridged(); if (organ) grown(S, 1, organ, at(n.x + 17, n.y));
+  G.cut(S, 1, n.x + 9, n.y - 3, n.x + 9, n.y + 3); run(S, 40); const R = S.minds.find(m => m && m.parent === 1); R.ai = false; R.pulls = []; return { S, n, R };
+}
+const fell = (S, k, by) => { const r = nucOf(S, k); r.hp = 0.01; for (let t = 0; t < 50 && nucOf(S, k) === r; t++) { S.m[r.i] = 0.25; for (const j of [r.i + 1, r.i - 1, r.i + G.W, r.i - G.W]) { S.o[j] = by; S.m[j] = 10; S.d[j] = 0; } G.step(S); } };
+check('a piece earns memories from what it does, and taking it back makes them yours', () => {
+  const { S, R } = lost(); assert.deepEqual(R.own, {}); R.deeds.feast = 1000; run(S, 1.5); assert(R.own.feast && R.mem.feast === 1); assert(!S.minds[1].mem.feast);
+  fell(S, R.id, 1); assert(!R.alive); assert.equal(S.minds[1].mem.feast, 1);
+});
+check('a mind grows two adaptations alone, and one more for each memory', () => {
+  const { S, n } = bridged(), M = S.minds[1]; grown(S, 1, 'ganglion', at(n.x + 4, n.y));
+  for (const id of ['film', 'caustic']) { M.min = M.heat = 500; assert(G.research(S, 1, id).ok); run(S, 21); assert(M.tech[id]); }
+  M.min = M.heat = 500; assert.equal(G.canResearch(S, 1, 'bloom'), 'Needs a memory'); M.mem.far = 1; assert(G.research(S, 1, 'bloom').ok); run(S, 21); assert.equal(G.canResearch(S, 1, 'choir'), 'Needs a memory');
+});
+check('a piece taken before it has lived brings nothing', () => { const { S, R } = lost(); fell(S, R.id, 1); assert(!R.alive); assert.deepEqual(S.minds[1].mem, {}); });
+check('minds that were never you cannot be read', () => {
+  const { S } = bridged(), R = S.minds[2]; R.own.feast = true; fell(S, 2, 1); assert(!R.alive); assert(!S.minds[1].mem.feast);
+});
+check('Dominion adds a pull', () => { const { S } = bridged(); S.minds[1].mem.crown = 2; assert.equal(G.maxPulls(S, 1), 4); });
+check('if your nucleus falls you wake in your lost piece, with its memories', () => {
+  const { S, R } = lost(); R.mem.blood = 1; const seat = nucOf(S, R.id).i, id = R.id; assert.equal(G.heir(S), R);
+  fell(S, 1, 2); assert.equal(S.over, null); assert.equal(nucOf(S, 1).i, seat); assert.equal(S.o[seat], 1); assert(!S.minds[1].ai && S.minds[1].mem.blood === 1); assert(!S.minds[id].alive);
+  run(S, 5); assert(S.minds[1].cells > 0); G.setPull(S, 1, 40, 40);
+});
+check('without kin, losing your nucleus ends it', () => { const { S } = bridged(); fell(S, 1, 2); assert(S.over && !S.over.won); });
+check('a young piece leaves you alone unless it woke vengeful', () => {
+  const a = lost('digester'), b = lost('spire'); assert.equal(a.R.temper, 'hungry'); assert.equal(b.R.temper, 'vengeful');
+  assert(G.atPeace(a.S, a.R, a.S.minds[1])); assert(!G.atPeace(b.S, b.R, b.S.minds[1])); a.S.t += G.YOUNG; assert(!G.atPeace(a.S, a.R, a.S.minds[1]));
+});
+check('the same map plays out the same way, whatever was played before it', () => {
+  const end = () => { const S = G.newGame(3, 'standard'); S.minds[1].ai = true; run(S, 90); return [S.minds[1].cells, S.minds[1].mass, S.fauna.length].join(); };
+  const a = end(); run(G.newGame(8, 'fractious'), 40); assert.equal(end(), a);
+});
+check('a loaded game carries on', () => {
   const S = G.newGame(9, 'standard'); run(S, 30); const L = G.load(G.save(S)); run(L, 30);
   assert(L.minds[1].cells > 0 && Math.abs(L.t - 60) < 0.2);
 });
@@ -97,15 +181,21 @@ function focused(seed, diff) {
       const foe = S.minds.filter(m => m && m.alive && m.id !== 1).sort((a, b) => a.cells + far(a) * 4 - b.cells - far(b) * 4)[0];
       M.think = S.tick % 300 ? 6 : 0.1; // still builds and adapts now and then
       if (foe) { const b = nucOf(S, foe.id), n = G.maxPulls(S, 1); M.pulls = []; for (let i = 0; i < n - 1; i++) G.setPull(S, 1, b.x, b.y); }
+      for (const b of S.buildings) if (b.owner === 1 && b.prog >= 1) b.stoke = b.type === 'spire' || (M.heat > 60 && b.type !== 'ganglion'); // a person burns heat to push
     }
     G.step(S); for (const e of S.ev) if (e.k === 'severed') S.cuts++; S.ev = [];
   }
   return S;
 }
 const tell = (S, s, d) => `seed ${s} ${d}: ${S.over ? (S.over.won ? 'won' : 'lost') : 'undecided'} at ${(S.t / 60).toFixed(1)} min, ${S.cuts} cuts, ${S.woken} woken from you, ground ${(S.minds[1].cells / S.land * 100).toFixed(0)}%`;
-if (process.argv[2] === 'balance') {
-  for (const d of ['calm', 'standard', 'fractious']) for (let s = 1; s <= 8; s++) console.log(tell(focused(s, d), s, d));
-  for (const [s, d] of [[1, 'calm'], [4, 'standard'], [6, 'fractious']]) play(s, d, 24);
+if (process.argv[2] === 'dump') { const S = focused(+process.argv[4], process.argv[3]), n = nucOf(S, 1); console.log(tell(S, process.argv[4], process.argv[3]), JSON.stringify(n), 'pulls', S.minds[1].pulls.map(p => [p.x, p.y])); console.log(S.minds.filter(m => m && m.alive).map(m => [m.name, m.temper, m.cells, m.mass | 0, m.min | 0, m.heat | 0, Object.keys(m.tech).join('+'), m.pulls.map(p => p.x + ',' + p.y).join(' ')].join(' | ')).join('\n')); for (let y = -4; y < 5; y++) console.log(Array.from({ length: 9 }, (_, x) => { const i = at(n.x + x - 4, n.y + y); return S.ter[i] === 1 ? '  ## ' : S.o[i] + ':' + S.m[i].toFixed(1).padStart(3); }).join(' ')); }
+else if (process.argv[2] === 'one') console.log(tell(focused(+process.argv[4], process.argv[3]), process.argv[4], process.argv[3]));
+else if (process.argv[2] === 'balance') {
+  // one process per map, as many at a time as there are cores
+  const { execFile } = require('child_process'), jobs = [], out = [], max = Math.max(2, require('os').cpus().length - 1);
+  for (const d of ['calm', 'standard', 'fractious']) for (let s = 1; s <= 8; s++) jobs.push([d, s]);
+  const total = jobs.length, next = () => { const j = jobs.shift(); if (!j) return; execFile(process.execPath, [__filename, 'one', ...j], (e, o) => { out.push(e ? j + ' FAILED ' + e.message : o.split('\n').find(l => l.startsWith('seed'))); if (out.length === total) console.log(out.sort().join('\n')); next(); }); };
+  for (let n = 0; n < max; n++) next();
 } else {
   check('committed play usually wins on calm', () => {
     let won = 0; for (let s = 1; s <= 4; s++) { const S = focused(s, 'calm'); won += !!(S.over && S.over.won); console.log('       ' + tell(S, s, 'calm')); }

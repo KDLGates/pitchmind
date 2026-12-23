@@ -1,7 +1,7 @@
 /* Pitchmind drawing. A WebGL2 shader paints ground and tar; a 2D canvas on top draws organs, shears and marks. */
 (function () {
 'use strict';
-const { W, H, N, ROCK, BRINE, VENT } = Sim;
+const { W, H, N, ROCK, BRINE, VENT, LODE } = Sim;
 
 // index = mind id. You are the sheen of oil on water; every other mind gets its own.
 const COLORS = ['#000000', '#5fe3cf', '#ff4a64', '#ffc21f', '#b98bff', '#8fd14a', '#ff8a3d', '#f4f1ff', '#ff7ad1'];
@@ -13,7 +13,7 @@ in vec2 a; void main(){ gl_Position = vec4(a,0.,1.); }`;
 const FS = `#version 300 es
 precision highp float;
 uniform sampler2D uField, uTerr;
-uniform vec2 uCam, uRes; uniform float uScale, uTime; uniform vec3 uCol[9];
+uniform vec2 uCam, uRes; uniform float uScale, uTime, uDepth; uniform vec3 uCol[9];
 out vec4 outc;
 const ivec2 MAP = ivec2(${W},${H});
 const float TH = .34;
@@ -76,6 +76,13 @@ vec3 ground(vec2 p){
       col=mix(col,col*.62,.7*smoothstep(r*1.3,r*.9,abs(o.x-.06)*1.5+abs(o.y-.08)));
       col=mix(col,oc,smoothstep(r,r-.05,l));
     }
+    if(int(t.r*255.+.5)==4){ // lode: one big crystal per cell, lit from inside
+      vec2 h=hash2(cc+1.7), o=p-cc-.5-(h-.5)*.3; float an=(h.x-.5)*.9; o=mat2(cos(an),-sin(an),sin(an),cos(an))*o;
+      float l=abs(o.x)*1.7+abs(o.y), pu=.5+.5*sin(uTime*1.3+h.y*6.);
+      col=mix(col,vec3(.16,.20,.42),smoothstep(.95,.35,length(p-cc-.5))*.8);
+      vec3 oc=o.x<0. ? vec3(.62,.80,1.) : vec3(.20,.40,.98); if(o.y<-.22) oc=vec3(.92,.97,1.);
+      col=mix(col,oc+.12*pu,smoothstep(.66,.60,l));
+    }
     if(int(t.r*255.+.5)==3){
       vec2 o=p-cc-.5; float l=length(o), pu=.5+.5*sin(uTime*2.+hash(cc)*6.);
       col=mix(col,vec3(.50,.40,.30),smoothstep(.62,.3,l)*.85);
@@ -92,6 +99,7 @@ vec3 ground(vec2 p){
     col=mix(col,rc,smoothstep(.45,.485,rk)); col+=.10*smoothstep(.05,.0,abs(rk-.51));
   }
   if(hot>.02){ float k=smoothstep(.12,.45,hot+.25*(noise(p*3.)-.5)); col=mix(col,mix(vec3(.24,.05,.05),vec3(1.,.55,.12),smoothstep(.25,.9,hot+.3*noise(p*4.+uTime))),k); }
+  vec2 om=max(-p,p-vec2(MAP)); float out_=max(om.x,om.y); if(out_>0.) col=mix(col*.42,vec3(.09,.08,.11),smoothstep(0.,7.,out_)); // past the edge of the map
   return col;
 }
 
@@ -112,8 +120,12 @@ void main(){
   }
   int own=0; float hi=0., lo=0.; for(int i=1;i<9;i++){ if(by[i]>hi){lo=hi;hi=by[i];own=i;} else if(by[i]>lo) lo=by[i]; }
   float edge=smoothstep(TH-.015,TH+.015,d);
+  // depth in mass units; bands sit at 2, 4, 6, 8 and 10
+  float mm=depth*14., fw=fwidth(mm)+1e-4, band=floor(mm*.5), near2=abs(mm-2.*floor(mm*.5+.5));
+  float iso=(1.-smoothstep(fw*.6,fw*1.7,near2))*step(1.,mm)*(1.-smoothstep(.25,.9,fw));
+  float thin=1.-smoothstep(.5,2.6,mm);
   vec3 col=vec3(0);
-  if(edge<1.){
+  if(edge<1.||thin>0.){
     col=ground(p);
     float sh=tar(q+vec2(-.28,-.42)); col*=1.-.42*smoothstep(TH-.1,TH+.25,sh);
   }
@@ -132,6 +144,10 @@ void main(){
     tc+=sheen*fr*.42;
     tc+=vec3(1.,.99,.95)*pow(max(dot(n,normalize(vec3(-.45,-.62,.72))),0.),90.)*.95;
     tc*=.82+.5*min(depth*1.6,.6);
+    // shallow tar is a brown film you can see the ground through; every band deeper is ringed and darker
+    tc=mix(tc,col*vec3(.40,.30,.24)+tc*.35,thin*.72);
+    tc*=1.08-.07*min(band,5.); tc=mix(tc,oc,iso*(.30+.09*min(band,5.)));
+    if(uDepth>0.){ float k=clamp(band/5.,0.,1.); vec3 dv=mix(mix(oc,vec3(1.,.98,.93),.62),mix(oc*.42,vec3(.05,.03,.09),.45),pow(k,.8)); dv=mix(dv,vec3(1.),iso*.55); tc=mix(tc,dv+(tc-.1)*.10,uDepth*.94); }
     float rim=smoothstep(TH+.10,TH+.02,d); tc=mix(tc,oc,rim*.75);
     if(lo>.02){ float se=smoothstep(.16,.0,(hi-lo)/max(d,.01)); tc=mix(tc,vec3(1.,.93,.80),se*(.65+.35*sin(uTime*9.+n0*20.))); }
     if(drift>.01){ float gy=dot(tc,vec3(.33)); float st=smoothstep(.35,.65,fract((p.x+p.y)*.7-uTime*.5));
@@ -163,7 +179,7 @@ class View {
       for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; });
     const u = {};
-    for (const n of ['uField', 'uTerr', 'uCam', 'uRes', 'uScale', 'uTime', 'uCol']) u[n] = gl.getUniformLocation(P, n);
+    for (const n of ['uField', 'uTerr', 'uCam', 'uRes', 'uScale', 'uTime', 'uDepth', 'uCol']) u[n] = gl.getUniformLocation(P, n);
     this.u = u; gl.uniform1i(u.uField, 0); gl.uniform1i(u.uTerr, 1); gl.uniform3fv(u.uCol, COLORS.flatMap(rgb)); this.gl = gl;
   }
   resize() {
@@ -174,10 +190,11 @@ class View {
     this.base.width = Math.max(1, w * this.gs | 0); this.base.height = Math.max(1, h * this.gs | 0);
   }
   minZoom() { return Math.max(4, Math.min(this.w / W, this.h / H)); }
+  // pad = pixels covered by panels on each side; the map's edge can be scrolled clear of them
   clamp() {
-    const c = this.cam; c.z = Math.min(46, Math.max(this.minZoom(), c.z));
-    const hx = Math.min(W / 2, this.w / 2 / c.z - 4), hy = Math.min(H / 2, this.h / 2 / c.z - 6);
-    c.x = Math.min(W - hx, Math.max(hx, c.x)); c.y = Math.min(H - hy, Math.max(hy, c.y));
+    const c = this.cam, d = this.pad || { l: 0, r: 0, t: 0, b: 0 }; c.z = Math.min(46, Math.max(this.minZoom(), c.z));
+    const fit = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v)));
+    c.x = fit(c.x, (this.w / 2 - d.l) / c.z, W - (this.w / 2 - d.r) / c.z); c.y = fit(c.y, (this.h / 2 - d.t) / c.z, H - (this.h / 2 - d.b) / c.z);
   }
   toMap(px, py) { return { x: this.cam.x + (px - this.w / 2) / this.cam.z, y: this.cam.y + (py - this.h / 2) / this.cam.z }; }
   toPx(x, y) { return { x: (x - this.cam.x) * this.cam.z + this.w / 2, y: (y - this.cam.y) * this.cam.z + this.h / 2 }; }
@@ -191,7 +208,7 @@ class View {
       if (S.o[i]) ro[i] = S.o[i];
       rm[i] += (S.m[i] - rm[i]) * k; if (rm[i] < 0.01) rm[i] = 0;
       const p = i * 4; f[p] = Math.min(255, rm[i] / 14 * 255 + (rm[i] > 0.1 ? 1 : 0)); f[p + 1] = ro[i]; f[p + 2] = S.d[i] > 0 ? 255 : 0;
-      t[p] = S.ter[i]; t[p + 1] = Math.min(255, S.org[i] / 12 * 255); t[p + 2] = Math.min(255, S.ore[i] / 34 * 255); t[p + 3] = Math.min(255, Math.max(0, S.hot[i]) * 110);
+      t[p] = S.ter[i]; t[p + 1] = Math.min(255, S.org[i] / 12 * 255); t[p + 2] = Math.min(255, S.ore[i] / Sim.T.ORE * 255); t[p + 3] = Math.min(255, Math.max(0, S.hot[i]) * 110);
     }
     if (this.gl) {
       const gl = this.gl, u = this.u;
@@ -199,12 +216,13 @@ class View {
       [f, t].forEach((d, n) => { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, this.tex[n]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); });
       gl.uniform2f(u.uCam, this.cam.x, this.cam.y); gl.uniform2f(u.uRes, this.base.width, this.base.height);
       gl.uniform1f(u.uScale, this.cam.z * this.base.width / this.w); gl.uniform1f(u.uTime, now / 1000 % 3600);
+      this.dv = (this.dv || 0) + ((ui.depth ? 1 : 0) - (this.dv || 0)) * k; gl.uniform1f(u.uDepth, this.dv < 0.01 ? 0 : this.dv);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-    } else this.drawFlat(S);
+    } else this.drawFlat(S, ui.depth);
     this.drawOver(S, ui, now / 1000);
   }
 
-  drawFlat(S) { // for browsers without WebGL2
+  drawFlat(S, depth) { // for browsers without WebGL2
     const c = this.flat, s = this.base.width / this.w, z = this.cam.z * s;
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#b9c7bd'; c.fillRect(0, 0, this.base.width, this.base.height);
     c.setTransform(z, 0, 0, z, this.base.width / 2 - this.cam.x * z, this.base.height / 2 - this.cam.y * z);
@@ -212,10 +230,10 @@ class View {
     for (let i = 0; i < N; i++) {
       if (S.ter[i] === ROCK || S.ter[i] === BRINE) { c.fillStyle = S.ter[i] === ROCK ? '#6d6272' : '#5d989d'; c.fillRect(i % W - 0.02, (i / W | 0) - 0.02, 1.04, 1.04); }
       if (S.hot[i] > 0) dot(i, 0.6, '#ff7a1f');
-      if (S.org[i] > 0.2) dot(i, 0.2 + S.org[i] * 0.02, '#ee7a66'); if (S.ore[i] > 0.2) dot(i, 0.36, '#3a62e0'); if (S.ter[i] === VENT) dot(i, 0.36, '#ffb52e');
+      if (S.org[i] > 0.2) dot(i, 0.2 + S.org[i] * 0.02, '#ee7a66'); if (S.ore[i] > 0.2) dot(i, 0.36, '#3a62e0'); if (S.ter[i] === LODE) dot(i, 0.5, '#9cc4ff'); if (S.ter[i] === VENT) dot(i, 0.36, '#ffb52e');
     }
     for (let i = 0; i < N; i++) if (this.rm[i] > 0.1) dot(i, 0.78, COLORS[this.ro[i]]);
-    for (let i = 0; i < N; i++) if (this.rm[i] > 0.1) dot(i, 0.66, S.d[i] > 0 ? '#4b454f' : '#14111a');
+    for (let i = 0; i < N; i++) if (this.rm[i] > 0.1) dot(i, 0.66, S.d[i] > 0 ? '#4b454f' : ['#5a4a42', '#3a302f', '#241e24', '#17131c', '#0c0a11', '#050408'][depth ? 5 - Math.min(5, this.rm[i] / 2 | 0) : Math.min(5, this.rm[i] / 2 | 0)]);
   }
 
   drawOver(S, ui, t) {
@@ -227,11 +245,18 @@ class View {
     // glints of ore and heat still under the tar
     const a = this.toMap(0, 0), b = this.toMap(this.w, this.h);
     for (let y = Math.max(0, a.y | 0); y <= Math.min(H - 1, b.y | 0); y++) for (let x = Math.max(0, a.x | 0); x <= Math.min(W - 1, b.x | 0); x++) {
-      const i = y * W + x; if (!S.o[i] || !(S.ore[i] > 0.5 || S.ter[i] === VENT || S.org[i] > 0.8)) continue;
-      const p = P(x + 0.5, y + 0.5); c.globalAlpha = 0.5 + 0.35 * Math.sin(t * 2 + i); c.fillStyle = S.ore[i] > 0.5 ? '#7fa0ff' : S.ter[i] === VENT ? '#ffc85a' : '#ff9d88';
-      c.beginPath(); c.arc(p.x, p.y, z * 0.11, 0, 7); c.fill();
+      const i = y * W + x; if (!S.o[i] || !(S.ore[i] > 0.5 || S.ter[i] >= VENT || S.org[i] > 0.8)) continue;
+      const p = P(x + 0.5, y + 0.5); c.globalAlpha = 0.5 + 0.35 * Math.sin(t * 2 + i); c.fillStyle = S.ore[i] > 0.5 ? '#7fa0ff' : S.ter[i] === VENT ? '#ffc85a' : S.ter[i] === LODE ? '#e2efff' : '#ff9d88';
+      c.beginPath(); c.arc(p.x, p.y, z * (S.ter[i] === LODE ? 0.2 : 0.11), 0, 7); c.fill();
     }
     c.globalAlpha = 1;
+    // depth numbers, one in every third cell, while the depth view is on
+    if (ui.depth && z >= 11) for (let y = Math.max(1, a.y | 0); y <= Math.min(H - 1, b.y | 0); y++) for (let x = Math.max(1, a.x | 0); x <= Math.min(W - 1, b.x | 0); x++) {
+      const i = y * W + x; if (x % 3 !== 1 || y % 3 !== 1 || !S.o[i] || S.b[i] >= 0) continue; const p = P(x + 0.5, y + 0.5), n = Math.round(this.rm[i]);
+      text(c, n, p.x, p.y, Math.min(17, Math.max(11, z * 0.75)), n < 4 ? '#0e0c13' : '#fff');
+    }
+
+    for (const h of S.husks) { const p = P(h.x + 0.5, h.y + 0.5); if (!seen(p)) continue; c.save(); c.translate(p.x, p.y); c.globalAlpha = h.by ? 0.35 : 1; glyph(c, 'husk', Math.max(9, z * 1.7), t, h.by ? '#a9a3ab' : '#b98bff'); c.restore(); }
 
     for (const n of S.nests) { const p = P(n.x + 0.5, n.y + 0.5); if (!seen(p)) continue; // burrow
       c.fillStyle = '#3d3340'; c.beginPath(); c.ellipse(p.x, p.y, z * 1.1, z * 0.85, 0, 0, 7); c.fill();
@@ -246,6 +271,11 @@ class View {
     for (const b of S.buildings) { const p = P(b.x + 0.5, b.y + 0.5); if (!seen(p)) continue;
       c.save(); c.translate(p.x, p.y); const r = Math.max(7, z * (b.type === 'nucleus' ? 1.5 : 0.95));
       if (b.prog < 1) { c.globalAlpha = 0.35 + 0.4 * b.prog; }
+      if (b.stoke && b.prog >= 1) { // burning, or gone cold for want of heat
+        if (b.lit) { const R = r * (1.75 + 0.12 * Math.sin(t * 9 + b.id)), g = c.createRadialGradient(0, 0, r * 0.4, 0, 0, R); g.addColorStop(0, 'rgba(255,150,30,.75)'); g.addColorStop(1, 'rgba(255,90,20,0)'); c.fillStyle = g; c.beginPath(); c.arc(0, 0, R, 0, 7); c.fill(); }
+        c.strokeStyle = b.lit ? '#ffc21f' : '#a9a3ab'; c.lineWidth = 2; if (!b.lit) c.setLineDash([3, 4]); c.beginPath(); c.arc(0, 0, r * 1.25, 0, 7); c.stroke(); c.setLineDash([]);
+      }
+      if (ui.sel === b.id) { c.strokeStyle = '#f3ead6'; c.lineWidth = 2.5; c.beginPath(); c.arc(0, 0, r * 1.55, 0, 7); c.stroke(); }
       glyph(c, b.type, r, t + b.id, S.d[b.i] > 0 ? '#a89fa6' : COLORS[b.owner]); c.globalAlpha = 1;
       if (b.prog < 1) { c.strokeStyle = '#f3ead6'; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, r * 1.35, -1.57, -1.57 + 6.283 * b.prog); c.stroke(); }
       if (b.type === 'nucleus' && b.hp < 59) { c.strokeStyle = '#ff4a64'; c.lineWidth = 3; c.beginPath(); c.arc(0, 0, r * 1.45, -1.57, -1.57 + 6.283 * b.hp / 60); c.stroke(); }
@@ -262,9 +292,25 @@ class View {
       c.lineWidth = 2.5; c.strokeStyle = '#ff6a2b'; c.setLineDash([9, 7]); c.lineDashOffset = -t * 30; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(e.x, e.y); c.stroke(); c.setLineDash([]);
       label(c, P(q.x + 0.5, q.y + 0.5), `Fissure in ${Math.ceil(q.in)}`, '#ff6a2b', '#1a0d08'); }
 
-    if (ui.pulls !== false) S.minds[1].pulls.forEach(pl => { const p = P(pl.x + 0.5, pl.y + 0.5); c.strokeStyle = COLORS[1];
-      for (let k = 0; k < 3; k++) { const g = 1 - (t * 0.5 + k / 3) % 1; c.globalAlpha = 1 - g; c.lineWidth = 2.5; c.beginPath(); c.arc(p.x, p.y, 5 + g * Math.max(18, z * 2.4), 0, 7); c.stroke(); }
-      c.globalAlpha = 1; c.fillStyle = '#0d0b12'; c.beginPath(); c.arc(p.x, p.y, 7, 0, 7); c.fill(); c.fillStyle = COLORS[1]; c.beginPath(); c.arc(p.x, p.y, 4, 0, 7); c.fill(); });
+    if (ui.pulls !== false) {
+      const M = S.minds[1], next = ui.next ? ui.next.n : -1;
+      // the way tar is taking to each pull
+      c.strokeStyle = COLORS[1];
+      for (const pl of M.pulls) { const r = ui.routes && ui.routes.get(pl.n); if (!r || r.length < 3 || r.x !== pl.x || r.y !== pl.y) continue;
+        const pts = r.filter((_, i) => i % 3 === 0 || i === r.length - 1).map(i => P(i % W + 0.5, (i / W | 0) + 0.5)), path = () => { c.beginPath(); c.moveTo(pts[0].x, pts[0].y); for (let k = 1; k < pts.length - 1; k++) c.quadraticCurveTo(pts[k].x, pts[k].y, (pts[k].x + pts[k + 1].x) / 2, (pts[k].y + pts[k + 1].y) / 2); c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y); c.stroke(); };
+        const full = pl.fill > 0.85; c.globalAlpha = 0.4; c.strokeStyle = '#0d0b12'; c.lineWidth = 5; path();
+        c.globalAlpha = full ? 0.35 : 0.95; c.strokeStyle = COLORS[1]; c.lineWidth = 2.5; c.setLineDash([3, 11]); c.lineDashOffset = -t * (full ? 0 : 42); path(); c.setLineDash([]); }
+      c.globalAlpha = 1;
+      if (ui.next) { const q = M.pulls[ui.next.n]; if (q) { const p = P(q.x + 0.5, q.y + 0.5), e = P(ui.next.x, ui.next.y); c.strokeStyle = '#0d0b12'; c.lineWidth = 4; c.setLineDash([6, 6]); c.globalAlpha = 0.65; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(e.x, e.y); c.stroke(); c.globalAlpha = 1; c.setLineDash([]); label(c, { x: e.x, y: e.y + 26 }, `Moves pull ${q.n}`, '#f3ead6', '#0d0b12'); } }
+      M.pulls.forEach((pl, n) => { const drag = ui.moving && ui.moving.n === n, p = drag ? P(ui.moving.x, ui.moving.y) : P(pl.x + 0.5, pl.y + 0.5), full = pl.fill > 0.85, i = pl.y * W + pl.x, foe = S.o[i] > 1;
+        if (!full) { c.strokeStyle = COLORS[1]; const g = 1 - t * 0.7 % 1; c.globalAlpha = 1 - g; c.lineWidth = 2; c.beginPath(); c.arc(p.x, p.y, 16 + g * Math.max(14, z * 1.6), 0, 7); c.stroke(); c.globalAlpha = 1; }
+        c.fillStyle = '#0d0b12'; c.beginPath(); c.arc(p.x, p.y, 16, 0, 7); c.fill();
+        c.lineWidth = 4; c.strokeStyle = '#3b3644'; c.beginPath(); c.arc(p.x, p.y, 13, 0, 7); c.stroke(); // how full its pool is
+        c.strokeStyle = foe ? '#ff4a64' : COLORS[1]; c.beginPath(); c.arc(p.x, p.y, 13, -1.57, -1.57 + 6.283 * Math.min(1, pl.fill / 0.85)); c.stroke();
+        text(c, pl.n, p.x, p.y + 1, 14, '#fff');
+        if (n === next || (ui.hoverPull === n && !drag)) { c.strokeStyle = '#f3ead6'; c.lineWidth = 2; c.setLineDash([4, 4]); c.beginPath(); c.arc(p.x, p.y, 21, 0, 7); c.stroke(); c.setLineDash([]); }
+      });
+    }
 
     for (const q of S.pieces) { if (q.owner !== 1) continue; const p = P(q.x, q.y); // time left before it is someone else
       c.lineWidth = 9; c.strokeStyle = '#0d0b12'; c.beginPath(); c.arc(p.x, p.y, 24, 0, 7); c.stroke();
@@ -279,7 +325,7 @@ class View {
       c.fillStyle = 'rgba(13,11,18,.75)'; c.beginPath(); c.arc(p.x, p.y, Math.max(11, z * 1.3), 0, 7); c.fill();
       c.save(); c.translate(p.x, p.y); c.globalAlpha = g.ok ? 1 : 0.5; glyph(c, g.type, Math.max(8, z * 0.95), t, g.ok ? COLORS[1] : '#ff4a64'); c.restore(); }
     if (ui.cut) { const p = P(ui.cut.x0, ui.cut.y0), q = P(ui.cut.x1, ui.cut.y1); c.strokeStyle = '#1a0d08'; c.lineWidth = 7; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); c.stroke(); c.strokeStyle = '#ff4a64'; c.lineWidth = 3; c.stroke();
-      label(c, { x: q.x, y: q.y - 22 }, ui.cut.n ? `Severs ${ui.cut.n} cells` : 'Severs nothing yet', '#ff4a64', '#1a0508'); }
+      label(c, { x: q.x, y: q.y - 22 }, ui.cut.n ? `Severs ${ui.cut.n} cells: ${ui.cut.temper ? 'will wake ' + ui.cut.temper : ui.cut.n < 4 ? 'too small to wake' : 'temper unknown'}` : 'Severs nothing yet', '#ff4a64', '#1a0508'); }
     for (const f of ui.fx) { const p = P(f.x, f.y), k = (t - f.t) / f.d; if (k > 1 || k < 0) continue; c.globalAlpha = 1 - k; c.strokeStyle = f.c; c.lineWidth = 4 * (1 - k) + 1; c.beginPath(); c.arc(p.x, p.y, f.r * z * (0.2 + k), 0, 7); c.stroke(); c.globalAlpha = 1; }
   }
 }
@@ -315,6 +361,13 @@ function glyph(c, type, r, t, col) {
   } else if (type === 'cut') {
     c.lineWidth = r * 0.34; c.strokeStyle = bone; c.beginPath(); c.moveTo(-r * 0.9, r * 0.3); c.lineTo(-r * 0.22, r * 0.08); c.moveTo(r * 0.22, -r * 0.08); c.lineTo(r * 0.9, -r * 0.3); c.stroke();
     c.lineWidth = r * 0.15; c.strokeStyle = '#ff4a64'; c.beginPath(); c.moveTo(-r * 0.3, -r * 0.8); c.lineTo(r * 0.3, r * 0.8); c.stroke();
+  } else if (type === 'husk') { // the ribs of a mind that died here
+    c.fillStyle = 'rgba(24,18,32,.85)'; c.beginPath(); c.ellipse(0, 0, r, r * 0.72, 0, 0, 7); c.fill();
+    c.strokeStyle = bone; c.lineWidth = Math.max(1.5, r * 0.13); for (let k = -2; k < 3; k++) { const x = k * r * 0.36, h = r * (0.86 - Math.abs(k) * 0.14); c.beginPath(); c.moveTo(x, -h); c.quadraticCurveTo(x + r * 0.34, 0, x, h); c.stroke(); }
+    c.fillStyle = col; c.globalAlpha *= 0.6 + 0.4 * Math.sin(t * 2); ring(r * 0.2, true);
+  } else if (type === 'kin') { // one body, and the piece that left it
+    c.beginPath(); c.arc(-r * 0.28, r * 0.2, r * 0.56, 0, 7); c.stroke(); c.beginPath(); c.arc(-r * 0.28, r * 0.2, r * 0.18, 0, 7); c.fill();
+    c.strokeStyle = '#ffc21f'; c.beginPath(); c.arc(r * 0.62, -r * 0.52, r * 0.3, 0, 7); c.stroke(); c.beginPath(); c.arc(r * 0.62, -r * 0.52, r * 0.1, 0, 7); c.fill();
   } else if (type === 'adapt') {
     c.beginPath(); for (let k = 0; k <= 20; k++) { const y = -r * 0.9 + k / 20 * r * 1.8; c.lineTo(Math.sin(k * 0.45) * r * 0.5, y); } c.stroke();
     c.strokeStyle = bone; c.beginPath(); for (let k = 0; k <= 20; k++) { const y = -r * 0.9 + k / 20 * r * 1.8; c.lineTo(-Math.sin(k * 0.45) * r * 0.5, y); } c.stroke();

@@ -9,7 +9,7 @@
 
 const W = 112, H = 72, N = W * H, DT = 0.1, INF = 1e9;
 const POOL = 0.7; // cells this close to a pull's middle are its pool
-const GROUND = 0, ROCK = 1, BRINE = 2, VENT = 3;
+const GROUND = 0, ROCK = 1, BRINE = 2, VENT = 3, LODE = 4;
 
 // Tuning. Masses are per cell, rates are per second.
 const T = {
@@ -22,36 +22,77 @@ const T = {
   DRY: 0.011,       // loss per exposed edge
   BURN: 0.0014,     // metabolism of tar deeper than 2, growing with the square of the excess
   BRINE_DRY: 6,     // multiplier on brine
-  EAT_ORG: 0.45, EAT_ORE: 0.11, EAT_VENT: 0.13,
+  EAT_ORG: 0.45, EAT_ORE: 0.13, EAT_VENT: 0.13,
+  ORE: 46,          // mineral in one ore cell
+  EAT_LODE: 0.07,   // lodes are slower than ore but never run out
+  BLOOM: 0.008,     // regrowth per flora cell, with the Bloom adaptation
   NUCLEUS_GROW: 2.4, HEART_GROW: 1.6,
   BITE: 0.2,        // combat damage per unit of depth
+  RECALL: 1.6,      // you do this much more to pieces that used to be you
   MAX_MINDS: 8,
   WISP: 4,          // severed pieces smaller than this dry up instead of waking
   GOAL: 0.4,
 };
 
+// rival = how fast rivals eat and grow. stoke = what they burn heat on: 0 nothing, 1 defence, 2 everything.
 const DIFF = {
-  calm:      { label: 'Calm',      grace: 20, quake: 85, spawn: 48, rival: 0.7, truce: 210 },
-  standard:  { label: 'Standard',  grace: 14, quake: 60, spawn: 34, rival: 0.9, truce: 130 },
-  fractious: { label: 'Fractious', grace: 9,  quake: 44, spawn: 25, rival: 1.1, truce: 70 },
+  calm:      { label: 'Calm',      grace: 20, quake: 85, spawn: 48, rival: 0.7, truce: 210, stoke: 0 },
+  standard:  { label: 'Standard',  grace: 14, quake: 60, spawn: 34, rival: 0.85, truce: 140, stoke: 1 },
+  fractious: { label: 'Fractious', grace: 9,  quake: 46, spawn: 28, rival: 0.92, truce: 120, stoke: 2 },
 };
 
 const FACILITIES = {
   digester: { name: 'Digester', min: 25, heat: 0,  time: 6,  r: 5, does: 'Tar within 5 cells eats deposits 2.5 times faster.' },
   heart:    { name: 'Heart',    min: 30, heat: 10, time: 8,  r: 6, does: 'Grows new tar, and pumps it 60% faster within 6 cells.' },
-  spire:    { name: 'Spire',    min: 35, heat: 10, time: 8,  r: 9, does: 'Spits acid at shears and rival tar within 9 cells.' },
+  spire:    { name: 'Spire',    min: 40, heat: 15, time: 9,  r: 7, does: 'Spits acid at shears within 7 cells. Must be stoked to hit rivals.' },
   carapace: { name: 'Carapace', min: 40, heat: 15, time: 9,  r: 5, does: 'Tar within 5 cells takes half damage from everything.' },
   ganglion: { name: 'Ganglion', min: 50, heat: 25, time: 12, r: 3, does: 'Adds a pull and allows adaptations. A severed piece holding one stays loyal 20 s longer.' },
 };
 
+// Any grown organ can be stoked: it burns heat (per second, only while it has work) and does more.
+const STOKE = {
+  nucleus:  { burn: 1.0, does: 'All your tar flows 40% faster toward pulls.' },
+  digester: { burn: 0.5, does: 'Eats 4 times faster instead of 2.5.' },
+  heart:    { burn: 0.6, does: 'Grows tar two and a half times as fast.' },
+  spire:    { burn: 0.9, does: 'Also spits at rival tar, reaching 8 cells.' },
+  carapace: { burn: 0.5, does: 'Tar nearby takes a quarter of the damage instead of half.' },
+  ganglion: { burn: 0.8, does: 'Your severed pieces lose their loyalty half as fast, wherever they are.' },
+};
+
 const TECH = {
   peristalsis: { name: 'Peristalsis',   min: 45, heat: 25, time: 18, does: 'Tar flows 50% faster toward your pulls.' },
-  film:        { name: 'Surface film',  min: 40, heat: 20, time: 16, does: 'Exposed edges dry 60% slower, and brine no longer hurts.' },
-  caustic:     { name: 'Caustic front', min: 55, heat: 35, time: 20, does: 'Your tar does 45% more damage to rivals and shears.' },
-  basalt:      { name: 'Basalt blood',  min: 50, heat: 45, time: 20, does: 'Fissures burn off a third as much of your tar.' },
-  choir:       { name: 'Choir',         min: 60, heat: 50, time: 24, does: 'Severed pieces stay loyal 10 s longer. Adds a pull.' },
-  roots:       { name: 'Deep roots',    min: 90, heat: 70, time: 30, does: 'Pieces up to 4 cells apart still count as joined.' },
+  film:        { name: 'Surface film',  min: 45, heat: 25, time: 18, does: 'Exposed edges dry 60% slower, and brine no longer hurts.' },
+  caustic:     { name: 'Caustic front', min: 55, heat: 40, time: 20, does: 'Your tar does 45% more damage to rivals and shears.' },
+  basalt:      { name: 'Basalt blood',  min: 55, heat: 40, time: 20, does: 'You take 25% less damage, and fissures burn off a third as much.' },
+  bloom:       { name: 'Bloom',         min: 50, heat: 30, time: 20, does: 'Flora you have eaten keeps regrowing under your tar.' },
+  lithic:      { name: 'Lithic gut',    min: 50, heat: 30, time: 20, does: 'Ore and lodes give 60% more mineral.' },
+  choir:       { name: 'Choir',         min: 80, heat: 60, time: 28, does: 'Severed pieces stay loyal 10 s longer. Adds a pull.' },
+  roots:       { name: 'Deep roots',    min: 80, heat: 60, time: 28, does: 'Pieces up to 4 cells apart still count as joined.' },
 };
+// Growing one of a pair turns the other down. Only a rival that knows it can teach it to you.
+const PAIRS = [['peristalsis', 'film'], ['caustic', 'basalt'], ['bloom', 'lithic'], ['choir', 'roots']];
+const OTHER = {}; for (const [a, b] of PAIRS) { OTHER[a] = b; OTHER[b] = a; }
+const CONTRARY = 75; // seconds a woken piece needs to grow something you turned down
+
+const HUSK = {
+  strip:  { name: 'Strip it',     gives: '90 mineral' },
+  burn:   { name: 'Burn it',      gives: '70 heat' },
+  listen: { name: 'Listen to it', gives: 'One more pull, for good' },
+};
+
+// A mind cannot change itself. Only what has lived apart from it can, so these are earned by woken pieces
+// from what they actually do, and become yours when you take the piece back. Up to three of each.
+const MEMORY = {
+  feast: { name: 'Appetite',  need: 220, deed: 'eats 220 worth of flora and ore', does: 'You eat 30% faster.' },
+  far:   { name: 'Wandering', need: 220, deed: 'spreads over 220 more cells',     does: 'Your tar flows 20% faster.' },
+  blood: { name: 'Cruelty',   need: 130, deed: 'burns away 130 of others’ tar',   does: 'You do 20% more damage.' },
+  hunt:  { name: 'Stalking',  need: 3,   deed: 'eats 3 shears',                   does: 'Shears bite you 30% less.' },
+  scar:  { name: 'Grief',     need: 15,  deed: 'loses over half of itself and lives 15 s', does: 'Your severed pieces stay loyal 6 s longer.' },
+  crown: { name: 'Dominion',  need: 1,   deed: 'takes another mind',              does: 'You have one more pull.' },
+};
+const HOME = { min: 40, heat: 30 }; // paid for each memory brought home
+const ALONE = 2; // adaptations a mind can think of by itself; each memory allows one more
+const YOUNG = 120; // seconds a woken piece leaves its kin alone and goes for their enemies, unless it woke vengeful
 
 const TEMPERS = {
   hungry:   { name: 'Hungry',   does: 'races you to every deposit', aggr: 1.35 },
@@ -144,7 +185,7 @@ function distField(S, sources, brineCost, limit) {
 function newGame(seed, diff) {
   for (let tries = 0; tries < 60; tries++) {
     const S = tryGame((seed + tries * 7919) | 0, diff || 'standard');
-    if (S) { S.seed = seed; return S; }
+    if (S) { S.seed = seed; scent = null; return S; }
   }
   throw new Error('No playable map for seed ' + seed);
 }
@@ -152,9 +193,9 @@ function newGame(seed, diff) {
 function tryGame(seed, diff) {
   const S = {
     seed, r: seed | 0, diff, t: 0, tick: 0,
-    ter: new Uint8Array(N), org: new Float32Array(N), ore: new Float32Array(N), hot: new Float32Array(N),
+    ter: new Uint8Array(N), org: new Float32Array(N), org0: null, ore: new Float32Array(N), hot: new Float32Array(N),
     m: new Float32Array(N), o: new Uint8Array(N), d: new Float32Array(N), b: new Int32Array(N).fill(-1),
-    buildings: [], nextB: 1, minds: [null], fauna: [], nests: [], quakes: [], shots: [], pieces: [], roots: [],
+    buildings: [], nextB: 1, minds: [null], fauna: [], nests: [], quakes: [], shots: [], pieces: [], roots: [], husks: [], offers: [],
     ev: [], over: null, land: 0, quakeIn: DIFF[diff].quake * 1.25, woken: 0,
   };
   for (let k = 1; k <= T.MAX_MINDS; k++) S.minds.push(null);
@@ -191,22 +232,31 @@ function tryGame(seed, diff) {
       if (inside(px, py) && S.ter[py * W + px] === GROUND) fn(py * W + px);
     }
   };
-  const oreAt = (x, y, r) => blob(x, y, r, i => { S.ore[i] = 34; S.org[i] = 0; });
+  const oreAt = (x, y, r) => blob(x, y, r, i => { S.ore[i] = T.ORE; S.org[i] = 0; });
   const ventAt = (x, y) => blob(x, y, 1, i => { if (!S.ore[i]) { S.ter[i] = VENT; S.org[i] = 0; } });
   for (const p of [a, b]) {           // each landing site gets the same nearby deposits
     const s = p === a ? 1 : -1, u = rnd(S) < 0.5 ? 1 : -1;
     oreAt(p.x + s * 5, p.y - u * 7, 1.9); ventAt(p.x + s * 9, p.y + u * 6);
     blob(p.x + s * 8, p.y - u, 2.6, i => { if (!S.ore[i]) S.org[i] = 9; });
   }
-  for (let n = 0, g = 0; n < 15 && g < 600; g++) {
+  // lodes and husks go first, in the open middle, spaced out so that no one starts with one
+  const rare = [];
+  for (let g = 0; g < 1500 && rare.length < 7; g++) {
+    const x = 26 + rint(S, W - 52), y = 7 + rint(S, H - 14), i = y * W + x;
+    if (S.ter[i] !== GROUND || near(i, a) < 20 || near(i, b) < 20 || rare.some(q => near(q, { x, y }) < 13)) continue;
+    rare.push(i);
+    if (rare.length % 2) { S.ter[i] = LODE; S.org[i] = 0; blob(x, y, 1.4, j => { S.ter[j] = LODE; S.org[j] = 0; }); }
+    else { S.husks.push({ i, x, y, by: 0 }); S.org[i] = 0; }
+  }
+  for (let n = 0, g = 0; n < 20 && g < 900; g++) {
     const x = 5 + rint(S, W - 10), y = 5 + rint(S, H - 10), i = y * W + x;
-    if (S.ter[i] !== GROUND || near(i, a) < 15 || near(i, b) < 15) continue;
-    if (n % 5 < 3) oreAt(x, y, 1.4 + rnd(S)); else ventAt(x, y);
+    if (S.ter[i] !== GROUND || near(i, a) < 14 || near(i, b) < 14 || S.husks.some(h => near(h.i, { x, y }) < 4)) continue;
+    if (n % 3 < 2) oreAt(x, y, 1.4 + rnd(S)); else ventAt(x, y);
     n++;
   }
   for (let g = 0; g < 800 && S.nests.length < 5; g++) {
     const x = 8 + rint(S, W - 16), y = 6 + rint(S, H - 12), i = y * W + x;
-    if (S.ter[i] !== GROUND || S.ore[i] || near(i, a) < 24 || near(i, b) < 24) continue;
+    if (S.ter[i] !== GROUND || S.ore[i] || S.husks.some(h => near(h.i, { x, y }) < 5) || near(i, a) < 24 || near(i, b) < 24) continue;
     if (S.nests.some(n => near(n.i, { x, y }) < 18)) continue;
     S.nests.push({ i, x, y, cd: DIFF[diff].spawn * (0.9 + rnd(S) * 0.6) });
     S.org[i] = 0;
@@ -217,14 +267,14 @@ function tryGame(seed, diff) {
     for (let i = 0; i < N; i++) if (near(i, p) < 4.3 && S.ter[i] !== ROCK) { S.o[i] = k; S.m[i] = 3.4; S.org[i] = 0; }
     placeNucleus(S, k, p.y * W + p.x);
   }
-  S.minds[2].ai = true;
+  S.minds[2].ai = true; S.org0 = S.org.slice();
   aura(S); connect(S);
   return S;
 }
 
 function addMind(S, k, name, temper) {
   return S.minds[k] = { id: k, name, temper, alive: true, ai: false, min: 40, heat: 10, tech: {}, research: null,
-    pulls: [], nuc: -1, think: rnd(S) * 2, cells: 0, mass: 0, loose: 0, rate: { mass: 0, min: 0, heat: 0 }, gain: { mass: 0, min: 0, heat: 0 }, parent: 0 };
+    pulls: [], nuc: -1, think: rnd(S) * 2, cells: 0, mass: 0, loose: 0, listen: 0, cold: false, line: k, mem: {}, own: {}, deeds: {}, peak: 0, start: 0, rate: { mass: 0, min: 0, heat: 0 }, gain: { mass: 0, min: 0, heat: 0 }, parent: 0 };
 }
 function nameFor(S) {
   const a = ['Ve', 'Osh', 'Mor', 'Ith', 'Kur', 'Ras', 'Eln', 'Dro', 'Umb', 'Qua', 'Sil', 'Yth', 'Gol', 'Nae'];
@@ -244,21 +294,46 @@ function removeBuilding(S, id) {
 
 /* ---------- commands (used by the player and by rival minds) ---------- */
 const count = (S, k, type) => S.buildings.reduce((n, b) => n + (b.owner === k && b.type === type && b.prog >= 1 && !(S.d[b.i] > 0)), 0);
-const maxPulls = (S, k) => Math.min(7, 2 + count(S, k, 'ganglion') + (S.minds[k].tech.choir ? 1 : 0));
+const maxPulls = (S, k) => Math.min(8, 2 + (S.minds[k].mem.crown || 0) + count(S, k, 'ganglion') + (S.minds[k].tech.choir ? 1 : 0) + (S.minds[k].listen || 0));
 
-function setPull(S, k, x, y) {
+function makePull(S, k, x, y) {
   const M = S.minds[k]; x |= 0; y |= 0;
   if (!inside(x, y) || S.ter[y * W + x] === ROCK) return { err: 'Tar cannot climb rock.' };
   const src = [];
   for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++)
     if (dx * dx + dy * dy <= 5 && inside(x + dx, y + dy)) src.push([(y + dy) * W + x + dx, Math.hypot(dx, dy) * 0.3]); // the pool slopes gently to its middle
-  const p = { x, y, t: S.t, f: distField(S, src, M.tech.film ? 1 : 2.2) };
+  const p = { x, y, t: S.t, fill: 0, f: distField(S, src, M.tech.film ? 1 : 2.2) };
   const nuc = getB(S, M.nuc); p.ref = Math.min(200, Math.max(6, nuc ? p.f[nuc.i] : 6)); // how far the nucleus is from it
-  M.pulls.push(p);
-  while (M.pulls.length > maxPulls(S, k)) M.pulls.shift();
-  return { ok: true };
+  return p;
+}
+// Which pull a new one would move: none while there is one to spare, else a full one, else the oldest.
+function nextMove(S, k) {
+  const P = S.minds[k].pulls; if (P.length < maxPulls(S, k)) return -1;
+  return Math.max(0, P.findIndex(p => p.fill > 0.85));
+}
+function setPull(S, k, x, y) {
+  const p = makePull(S, k, x, y); if (p.err) return p;
+  const P = S.minds[k].pulls, n = nextMove(S, k);
+  if (n >= 0) p.n = P.splice(n, 1)[0].n; else { p.n = 1; while (P.some(q => q.n === p.n)) p.n++; }
+  P.push(p);
+  while (P.length > maxPulls(S, k)) P.shift();
+  return { ok: true, moved: n >= 0 ? p.n : 0 };
+}
+function movePull(S, k, n, x, y) {
+  const P = S.minds[k].pulls, p = makePull(S, k, x, y); if (p.err || !P[n]) return p;
+  p.n = P[n].n; P[n] = p; return { ok: true };
 }
 function clearPull(S, k, n) { S.minds[k].pulls.splice(n, 1); }
+// The way tar takes from the nucleus to a pull, for drawing.
+function route(S, k, p) {
+  const nuc = getB(S, S.minds[k].nuc), out = []; if (!nuc) return out;
+  for (let i = nuc.i, g = 0; g < 400; g++) {
+    out.push(i); if (p.f[i] <= 0 || p.f[i] >= INF) break;
+    let b = -1; for (let e = 0; e < 8; e++) { const j = NB8[i * 8 + e]; if (j >= 0 && p.f[j] < p.f[b < 0 ? i : b]) b = j; }
+    if (b < 0) break; i = b;
+  }
+  return out;
+}
 
 // each further facility of a kind costs 30% more
 function cost(S, k, type) {
@@ -278,22 +353,41 @@ function build(S, k, type, i) {
   const err = canPlace(S, k, type, i); if (err) return { err };
   const F = cost(S, k, type), M = S.minds[k];
   M.min -= F.min; M.heat -= F.heat;
-  const b = { id: S.nextB++, type, i, x: X(i), y: Y(i), owner: k, prog: 0, cd: 0 };
+  const b = { id: S.nextB++, type, i, x: X(i), y: Y(i), owner: k, prog: 0, cd: 0, paid: F.min };
   S.buildings.push(b); S.b[i] = b.id; S.m[i] = Math.max(S.m[i], 2);
   return { ok: true };
 }
+function stoke(S, k, id, on) {
+  const b = getB(S, id); if (!b || b.owner !== k || b.prog < 1) return { err: 'It has to finish growing first.' };
+  if (S.d[b.i] > 0) return { err: 'This piece is severed and cannot hear you.' };
+  b.stoke = on == null ? !b.stoke : on; return { ok: true, on: b.stoke };
+}
+const refund = b => Math.round((b.paid || FACILITIES[b.type].min) * 0.5);
+function dissolve(S, k, id) {
+  const b = getB(S, id); if (!b || b.owner !== k || b.type === 'nucleus' || S.d[b.i] > 0) return { err: 'You cannot dissolve that.' };
+  const got = refund(b); S.minds[k].min += got; removeBuilding(S, id); aura(S); return { ok: true, got };
+}
+function useHusk(S, k, what) { // the first husk waiting on this mind's answer
+  const n = S.offers.findIndex(q => q.k === k); if (n < 0) return { err: 'Nothing to decide.' };
+  const M = S.minds[k]; S.offers.splice(n, 1);
+  if (what === 'strip') M.min += 90; else if (what === 'burn') M.heat += 70; else M.listen = (M.listen || 0) + 1;
+  return { ok: true };
+}
+const thoughts = M => ALONE + Object.values(M.mem).reduce((a, b) => a + b, 0);
 function canResearch(S, k, id) {
   const M = S.minds[k], A = TECH[id];
   if (M.tech[id]) return 'Known';
+  if (M.tech[OTHER[id]] || (M.research && M.research.id === OTHER[id])) return 'Turned down';
   if (M.research) return M.research.id === id ? 'Growing' : 'Already adapting';
   if (!count(S, k, 'ganglion')) return 'Needs a ganglion';
+  if ((M.grown || 0) >= thoughts(M)) return 'Needs a memory';
   if (M.min < A.min || M.heat < A.heat) return 'Too costly';
   return null;
 }
 function research(S, k, id) {
   const err = canResearch(S, k, id); if (err) return { err };
   const M = S.minds[k]; M.min -= TECH[id].min; M.heat -= TECH[id].heat;
-  M.research = { id, t: 0 }; return { ok: true };
+  M.research = { id, t: 0 }; M.grown = (M.grown || 0) + 1; return { ok: true };
 }
 // 4-connected line, so nothing slips through diagonally
 function line(x0, y0, x1, y1) {
@@ -326,13 +420,17 @@ function aura(S) {
   eatMul.fill(1); flowMul.fill(1); defMul.fill(1);
   for (const b of S.buildings) {
     if (b.prog < 1) continue;
-    const [arr, v] = b.type === 'digester' ? [eatMul, 2.5] : b.type === 'heart' ? [flowMul, 1.6] :
-      b.type === 'carapace' ? [defMul, 0.5] : [null, 0];
+    const [arr, v] = b.type === 'digester' ? [eatMul, b.lit ? 4 : 2.5] : b.type === 'heart' ? [flowMul, 1.6] :
+      b.type === 'carapace' ? [defMul, b.lit ? 0.25 : 0.5] : [null, 0];
     if (!arr) continue;
-    const r = FACILITIES[b.type].r;
+    const r = FACILITIES[b.type].r; let food = false;
     for (let y = Math.max(0, b.y - r); y <= Math.min(H - 1, b.y + r); y++)
       for (let x = Math.max(0, b.x - r); x <= Math.min(W - 1, b.x + r); x++)
-        if (Math.hypot(x - b.x, y - b.y) <= r && S.o[y * W + x] === b.owner) arr[y * W + x] = v;
+        if (Math.hypot(x - b.x, y - b.y) <= r && S.o[y * W + x] === b.owner) {
+          const i = y * W + x; arr[i] = arr === defMul ? Math.min(arr[i], v) : Math.max(arr[i], v);
+          if (S.org[i] > 0 || S.ore[i] > 0 || S.ter[i] >= VENT) food = true;
+        }
+    b.food = food;
   }
 }
 
@@ -349,17 +447,32 @@ function step(S) {
     for (const r of ['mass', 'min', 'heat']) M.rate[r] += (M.gain[r] / DT - M.rate[r]) * 0.04;
     if (M.ai) { M.think -= DT; if (M.think <= 0) { M.think = 2.5 + rnd(S); think(S, M.id); } }
   }
+  if (S.tick % 10 === 0) for (const M of S.minds) if (M && M.alive && M.parent) live(S, M);
   judge(S);
 }
 
+// What a woken piece has made of its life so far
+function live(S, M) {
+  M.peak = Math.max(M.peak, M.cells); M.deeds.far = Math.max(M.deeds.far || 0, M.cells - M.start);
+  if (M.peak >= 40 && M.cells < M.peak * 0.45) M.hurtAt = M.hurtAt || S.t;
+  if (M.hurtAt) M.deeds.scar = S.t - M.hurtAt;
+  for (const id in MEMORY) if (!M.own[id] && (M.deeds[id] || 0) >= MEMORY[id].need) {
+    M.own[id] = true; M.mem[id] = Math.min(3, (M.mem[id] || 0) + 1); // it is stronger for it too
+    if (M.line === 1) { const n = getB(S, M.nuc); S.ev.push({ k: 'lived', who: M.id, id, x: n.x, y: n.y }); }
+  }
+}
+
+const did = (M, deed, n) => { M.deeds[deed] = (M.deeds[deed] || 0) + n; };
 function eat(S) {
-  const { m, o, org, ore, ter, minds, d } = S, hard = DIFF[S.diff].rival;
+  const { m, o, org, org0, ore, ter, minds, d } = S, hard = DIFF[S.diff].rival;
   for (let i = 0; i < N; i++) {
     const k = o[i]; if (!k || d[i] > 0) continue;
-    const M = minds[k], f = eatMul[i] * (M.temper ? hard : 1) * DT;
-    if (org[i] > 0) { const a = Math.min(org[i], T.EAT_ORG * f); org[i] -= a; m[i] += a; M.gain.mass += a; }
-    if (ore[i] > 0) { const a = Math.min(ore[i], T.EAT_ORE * f); ore[i] -= a; M.min += a; M.gain.min += a; }
+    const M = minds[k], f = eatMul[i] * (M.temper ? hard : 1) * (1 + 0.3 * (M.mem.feast || 0)) * DT;
+    if (org[i] > 0) { const a = Math.min(org[i], T.EAT_ORG * f); org[i] -= a; m[i] += a; M.gain.mass += a; did(M, 'feast', a); }
+    if (ore[i] > 0) { const a = Math.min(ore[i], T.EAT_ORE * f); ore[i] -= a; did(M, 'feast', a); const g = a * (M.tech.lithic ? 1.6 : 1); M.min += g; M.gain.min += g; }
     if (ter[i] === VENT) { const a = T.EAT_VENT * f; M.heat += a; M.gain.heat += a; }
+    else if (ter[i] === LODE) { const a = T.EAT_LODE * f * (M.tech.lithic ? 1.6 : 1); M.min += a; M.gain.min += a; }
+    if (M.tech.bloom && org0[i] > 0) { const a = T.BLOOM * DT; m[i] += a; M.gain.mass += a; }
   }
 }
 
@@ -374,7 +487,7 @@ function flow(S) {
       const i = (p.y + y) * W + p.x + x; if (p.f[i] > POOL) continue;
       n++; if (o[i] === M.id) sum += m[i];
     }
-    p.hunger = Math.max(0.04, 1 - sum / (n || 1) / 4.5);
+    p.fill = Math.min(1, sum / (n || 1) / 4.5); p.hunger = Math.max(0.04, 1 - p.fill);
   }
   for (let i = 0; i < N; i++) {
     const k = o[i]; if (!k) continue;
@@ -388,7 +501,7 @@ function flow(S) {
     let spare = m[i] - T.KEEP;
     if (S.b[i] >= 0 && S.b[i] === getNucId(M)) spare -= 3;
     if (np && spare > 0) {
-      const rate = Math.min(0.8, T.FLOW * DT * flowMul[i] * (M.tech.peristalsis ? 1.5 : 1));
+      const rate = Math.min(0.8, T.FLOW * DT * flowMul[i] * (M.tech.peristalsis ? 1.5 : 1) * (M.surge ? 1.4 : 1) * (1 + 0.2 * (M.mem.far || 0)));
       // Tar at the nucleus splits evenly between pulls. Tar already on its way to one commits to it;
       // an even split everywhere would let two pulls cancel out halfway along a limb.
       let all = 0;
@@ -452,10 +565,10 @@ function fight(S) {
       const j = NB4[i * 4 + e]; if (j < 0 || !o[j] || o[j] === k) continue;
       any = true;
       const M = minds[k];
-      let p = m[i] * T.BITE * DT * (M.tech.caustic ? 1.45 : 1) * (d[i] > 0 ? 0.5 : 1);
+      let p = m[i] * T.BITE * DT * (k === 1 && minds[o[j]].line === 1 ? T.RECALL : 1) * (M.tech.caustic ? 1.45 : 1) * (1 + 0.2 * (M.mem.blood || 0)) * (d[i] > 0 ? 0.5 : 1);
       // tar that is being pulled forward hits harder
       for (const pl of M.pulls) if (pl.f[j] < pl.f[i] || pl.f[i] <= POOL) { p *= 1.7; break; }
-      hurt[j] += p * defMul[j];
+      did(M, 'blood', p); hurt[j] += p * defMul[j] * (minds[o[j]].tech.basalt ? 0.75 : 1);
       if (p > foeP[j]) { foeP[j] = p; foe[j] = k; }
     }
   }
@@ -477,7 +590,10 @@ function fight(S) {
     const q = m[from] * 0.4; m[from] -= q; m[j] = Math.max(T.MIN * 1.5, q); o[j] = by; d[j] = 0;
     if (b) { b.owner = by; if (by === 1 || was === 1) S.ev.push({ k: 'taken', type: b.type, by, was, x: b.x, y: b.y }); }
   }
+  if (S.fell) succeed(S);
 }
+
+function repath(S, k) { const P = S.minds[k].pulls; P.forEach((p, n) => { P[n] = Object.assign(p, { f: makePull(S, k, p.x, p.y).f }); }); }
 
 // A mind whose nucleus falls is folded into whoever took it.
 function absorb(S, was, by) {
@@ -488,9 +604,35 @@ function absorb(S, was, by) {
   for (let i = 0; i < N; i++) if (S.o[i] === was) { S.o[i] = by; S.d[i] = 0; cells++; }
   for (const b of S.buildings) if (b.owner === was) b.owner = by;
   B.min += A.min * 0.7; B.heat += A.heat * 0.7;
+  const taught = Object.keys(A.tech).filter(id => !B.tech[id]); // you become what it learned
+  for (const id of taught) B.tech[id] = true;
+  if (B.research && B.tech[B.research.id]) { B.min += TECH[B.research.id].min; B.heat += TECH[B.research.id].heat; B.research = null; B.grown = Math.max(0, (B.grown || 0) - 1); }
+  if (taught.includes('film')) repath(S, by);
+  // only kin can be read: what your own lost piece lived through becomes yours
+  const lived = A.line === B.line && was !== B.line ? Object.keys(A.own).filter(id => (B.mem[id] || 0) < 3) : [];
+  for (const id of lived) { B.mem[id] = (B.mem[id] || 0) + 1; B.min += HOME.min; B.heat += HOME.heat; if (B.parent) B.own[id] = true; }
+  did(B, 'crown', 1);
   A.alive = false; A.pulls = []; A.research = null; A.cells = A.mass = 0;
-  S.ev.push({ k: 'absorbed', who: was, name: A.name, by, byName: B.name, cells, x, y });
-  if (was === 1) S.over = { won: false, by: B.name, child: B.parent === 1 };
+  S.ev.push({ k: 'absorbed', who: was, name: A.name, by, byName: B.name, cells, taught, lived, x, y });
+  if (was === 1) S.fell = by;
+}
+
+// The kin you would wake in if your nucleus fell: the largest one alive.
+function heir(S, not) {
+  let best = null; for (const M of S.minds) if (M && M.alive && M.id !== 1 && M.id !== not && M.line === 1 && (!best || M.mass > best.mass)) best = M;
+  return best;
+}
+// Your nucleus has fallen. You go on in a piece you lost, if one is out there; mind 1 is always the player.
+function succeed(S) {
+  const by = S.fell, H = heir(S, by), B = S.minds[by], old = S.minds[1]; S.fell = 0;
+  if (!H) { S.over = { won: false, by: B.name, child: B.line === 1 }; return; }
+  const id = H.id, name = H.name;
+  for (let i = 0; i < N; i++) if (S.o[i] === id) S.o[i] = 1;
+  for (const b of S.buildings) if (b.owner === id) b.owner = 1;
+  S.minds[id] = Object.assign(old, { id, name, alive: false });
+  S.minds[1] = Object.assign(H, { id: 1, name: 'You', ai: false, temper: null, parent: 0, pulls: [], own: {}, first: false });
+  S.lives = (S.lives || 0) + 1;
+  const n = getB(S, H.nuc); S.ev.push({ k: 'heir', name, by: B.name, x: n.x, y: n.y });
 }
 
 /* ---------- shears: native grazers that chew through thin tar ---------- */
@@ -530,11 +672,12 @@ function fauna(S) {
     c.hp -= press * 0.11 * DT;
     c.bite = 0;
     if (c.hp <= 0) {
+      if (owner || c.by) did(S.minds[owner || c.by], 'hunt', 1);
       if (owner && o[i] === 0) S.org[i] = Math.min(12, S.org[i] + 8); else if (o[i]) m[i] += 6;
       S.ev.push({ k: 'eaten', x: c.x, y: c.y, by: owner }); S.fauna.splice(n, 1); continue;
     }
     if (prey >= 0) {
-      m[prey] -= 2.1 * defMul[prey] * DT; c.bite = 1; c.fed += DT;
+      m[prey] -= 2.1 * defMul[prey] * (1 - 0.3 * (S.minds[o[prey]].mem.hunt || 0)) * DT; c.bite = 1; c.fed += DT;
       if (c.fed > 11) { S.fauna.splice(n, 1); continue; } // sated, it burrows away
       c.a = Math.atan2(Y(prey) + 0.5 - c.y, X(prey) + 0.5 - c.x);
       if (m[prey] < T.MIN) kill(S, prey);
@@ -590,8 +733,21 @@ function quakes(S) {
 }
 
 /* ---------- facilities ---------- */
+function burn(S, M, q) {
+  M.heat -= q; M.gain.heat -= q;
+  if (M.heat > 0) return;
+  M.heat = 0; if (!M.cold) { M.cold = true; if (M.id === 1) S.ev.push({ k: 'cold' }); }
+}
 function facilities(S) {
   for (let n = S.shots.length - 1; n >= 0; n--) if ((S.shots[n].t -= DT) <= 0) S.shots.splice(n, 1);
+  for (const M of S.minds) if (M) {
+    M.surge = M.calm = false; if (M.cold && M.heat >= 8) M.cold = false;
+    if (S.tick % 10 === 0) while (M.pulls.length > maxPulls(S, M.id)) M.pulls.shift();
+  }
+  for (const h of S.husks) if (!h.by && S.o[h.i] && S.m[h.i] > 2 && !(S.d[h.i] > 0)) {
+    const k = h.by = S.o[h.i]; S.offers.push({ k });
+    if (S.minds[k].ai) useHusk(S, k, pick(S, Object.keys(HUSK))); else S.ev.push({ k: 'husk', x: h.x, y: h.y });
+  }
   for (const b of S.buildings) {
     const M = S.minds[b.owner], loose = S.d[b.i] > 0;
     if (b.prog < 1) {
@@ -600,23 +756,30 @@ function facilities(S) {
       if (b.prog === 1 && b.owner === 1) S.ev.push({ k: 'built', type: b.type, x: b.x, y: b.y });
       continue;
     }
+    b.lit = !!b.stoke && !loose && !M.cold;
+    if (b.lit && b.type !== 'spire') { // a spire pays per shot instead
+      const work = b.type === 'nucleus' ? M.pulls.length > 0 : b.type === 'digester' ? b.food : b.type === 'ganglion' ? S.pieces.some(p => p.owner === M.id) : true;
+      if (work) burn(S, M, STOKE[b.type].burn * DT);
+      if (b.type === 'nucleus') M.surge = true; if (b.type === 'ganglion') M.calm = true;
+    }
     if (b.type === 'nucleus' || b.type === 'heart') {
       if (loose) continue;
-      const q = (b.type === 'heart' ? T.HEART_GROW : T.NUCLEUS_GROW) * DT;
+      const q = (b.type === 'heart' ? T.HEART_GROW * (b.lit ? 2.5 : 1) : T.NUCLEUS_GROW) * (M.temper ? DIFF[S.diff].rival : 1) * DT;
       S.m[b.i] += q; M.gain.mass += q;
       if (b.type === 'nucleus') b.hp = Math.min(60, b.hp + DT);
     } else if (b.type === 'spire') {
       b.cd -= DT; if (b.cd > 0) continue;
-      let hit = null, bd = 9;
+      let hit = null, bd = b.lit ? 8 : 7;
       for (const c of S.fauna) { const q = Math.hypot(c.x - b.x - 0.5, c.y - b.y - 0.5); if (q < bd) { bd = q; hit = c; } }
-      if (hit) { hit.hp -= 4; S.shots.push({ x0: b.x + 0.5, y0: b.y + 0.5, x1: hit.x, y1: hit.y, t: 0.3, k: b.owner }); b.cd = 0.6; continue; }
-      let cell = -1; bd = 9.01;
-      for (let y = Math.max(0, b.y - 9); y <= Math.min(H - 1, b.y + 9); y++) for (let x = Math.max(0, b.x - 9); x <= Math.min(W - 1, b.x + 9); x++) {
+      if (hit) { hit.hp -= 4; hit.by = b.owner; S.shots.push({ x0: b.x + 0.5, y0: b.y + 0.5, x1: hit.x, y1: hit.y, t: 0.3, k: b.owner }); b.cd = 0.9; continue; }
+      if (!b.lit) { b.cd = 0.3; continue; }
+      let cell = -1; bd = 8.01;
+      for (let y = Math.max(0, b.y - 8); y <= Math.min(H - 1, b.y + 8); y++) for (let x = Math.max(0, b.x - 8); x <= Math.min(W - 1, b.x + 8); x++) {
         const j = y * W + x; if (!S.o[j] || S.o[j] === b.owner) continue;
         const q = Math.hypot(x - b.x, y - b.y); if (q < bd) { bd = q; cell = j; }
       }
       if (cell >= 0) {
-        S.m[cell] -= 1.5 * defMul[cell]; b.cd = 0.6;
+        S.m[cell] -= 1.2 * defMul[cell]; b.cd = 0.8; burn(S, M, STOKE.spire.burn * 0.8);
         const nuc = S.b[cell] >= 0 && S.b[cell] === S.minds[S.o[cell]].nuc;
         if (S.m[cell] < T.MIN) { if (nuc) S.m[cell] = T.MIN; else kill(S, cell); }
         S.shots.push({ x0: b.x + 0.5, y0: b.y + 0.5, x1: X(cell) + 0.5, y1: Y(cell) + 0.5, t: 0.3, k: b.owner });
@@ -625,9 +788,9 @@ function facilities(S) {
   }
   for (const M of S.minds) if (M && M.alive && M.research) {
     M.research.t += DT;
-    if (M.research.t >= TECH[M.research.id].time) {
+    if (M.research.t >= (M.research.time || TECH[M.research.id].time)) {
       const id = M.research.id; M.tech[id] = true; M.research = null;
-      if (id === 'film') for (const p of M.pulls.splice(0)) setPull(S, M.id, p.x, p.y);
+      if (id === 'film') repath(S, M.id);
       if (M.id === 1) S.ev.push({ k: 'learned', id });
     }
   }
@@ -667,18 +830,18 @@ function connect(S) {
   const old = S.pieces; S.pieces = [];
   for (let s = 0; s < N; s++) {
     const k = o[s]; if (!k || mark[s]) continue;
-    const cells = [s]; mark[s] = 1; let mass = 0, age = 0, sx = 0, sy = 0, gang = false;
+    const cells = [s]; mark[s] = 1; let mass = 0, age = 0, sx = 0, sy = 0, gang = false; const organs = [];
     for (let h = 0; h < cells.length; h++) {
       const i = cells[h]; mass += m[i]; sx += X(i); sy += Y(i); if (d[i] > age) age = d[i];
-      if (S.b[i] >= 0) { const b = getB(S, S.b[i]); if (b.type === 'ganglion' && b.prog >= 1) gang = true; }
+      if (S.b[i] >= 0) { const b = getB(S, S.b[i]); organs.push(b.type); if (b.type === 'ganglion' && b.prog >= 1) gang = true; }
       for (let e = 0; e < 8; e++) { const j = NB8[i * 8 + e]; if (j >= 0 && !mark[j] && o[j] === k) { mark[j] = 1; cells.push(j); } }
     }
     const M = S.minds[k], fresh = age === 0;
-    age += DT;
+    const pace = M.calm ? 0.5 : 1; age += DT * pace;
     for (const i of cells) d[i] = age;
     M.loose += cells.length;
-    const grace = DIFF[S.diff].grace + (gang ? 20 : 0) + (M.tech.choir ? 10 : 0);
-    const p = { owner: k, n: cells.length, mass, left: grace - age, grace, x: sx / cells.length + 0.5, y: sy / cells.length + 0.5, cell: cells[0] };
+    const grace = DIFF[S.diff].grace + (gang ? 20 : 0) + (M.tech.choir ? 10 : 0) + 6 * (M.mem.scar || 0);
+    const p = { owner: k, n: cells.length, mass, left: (grace - age) / pace, grace: grace / pace, x: sx / cells.length + 0.5, y: sy / cells.length + 0.5, cell: cells[0], temper: temperOf(organs) };
     if (cells.length < T.WISP) { if (age > 4) for (const i of cells) kill(S, i); continue; }
     if (fresh && k === 1) S.ev.push({ k: 'severed', n: p.n, x: p.x, y: p.y });
     if (age >= grace && wake(S, k, cells, mass)) continue;
@@ -687,6 +850,9 @@ function connect(S) {
   if (old.some(p => p.owner === 1) && !S.pieces.some(p => p.owner === 1) && !S.minds[1].loose && !S.ev.some(e => e.k === 'woke')) S.ev.push({ k: 'rejoined' });
 }
 
+// A piece's temper comes from the organs it wakes with. Without any, it is anyone's guess.
+const temperOf = t => t.includes('spire') ? 'vengeful' : t.includes('ganglion') ? 'cunning' : t.includes('digester') ? 'hungry' :
+  t.includes('heart') || t.includes('carapace') ? 'patient' : null;
 function wake(S, k, cells, mass) {
   const P = S.minds[k];
   let id = 0;
@@ -697,20 +863,21 @@ function wake(S, k, cells, mass) {
     if (S.m[i] > S.m[seat]) seat = i;
     if (S.b[i] >= 0) { const b = getB(S, S.b[i]); has[b.type] = b; }
   }
-  // its temper comes from the organs it woke up with
-  const temper = has.spire ? 'vengeful' : has.ganglion ? 'cunning' : has.digester ? 'hungry' :
-    has.heart || has.carapace ? 'patient' : pick(S, ['vengeful', 'cunning', 'hungry']);
+  const temper = temperOf(Object.keys(has)) || pick(S, ['vengeful', 'cunning', 'hungry']);
   const M = addMind(S, id, nameFor(S), temper);
-  M.ai = true; M.parent = k; M.think = 0.5; M.born = S.t;
-  const share = Math.min(0.5, mass / (P.mass + mass + 1));
-  M.min = 60 + P.min * share; M.heat = 10 + P.heat * share; P.min *= 1 - share; P.heat *= 1 - share;
+  M.ai = true; M.parent = k; M.think = 0.5; M.born = S.t; M.line = P.line; M.start = M.peak = cells.length;
+  const share = Math.min(0.25, mass / (P.mass + mass + 1));
+  M.min = 40 + P.min * share; M.heat = 10 + P.heat * share; P.min *= 1 - share; P.heat *= 1 - share;
   M.tech = Object.assign({}, P.tech);
+  // it knows what you knew, and sets about growing one thing you turned down
+  const spurned = Object.keys(P.tech).map(t => OTHER[t]).filter(t => !P.tech[t]);
+  if (spurned.length) M.research = { id: pick(S, spurned), t: 0, time: CONTRARY };
   for (const i of cells) { S.o[i] = id; S.d[i] = 0; S.m[i] += Math.min(1.5, 45 / cells.length); }
-  for (const b of S.buildings) if (S.o[b.i] === id) b.owner = id;
+  for (const b of S.buildings) if (S.o[b.i] === id) { b.owner = id; b.stoke = false; }
   if (S.b[seat] >= 0) seat = cells.find(i => S.b[i] < 0) ?? seat;
   placeNucleus(S, id, seat);
   if (k === 1) S.woken++;
-  S.ev.push({ k: 'woke', id, name: M.name, temper, from: k, n: cells.length, tech: Object.keys(M.tech), x: X(seat), y: Y(seat) });
+  S.ev.push({ k: 'woke', id, name: M.name, temper, from: k, n: cells.length, tech: Object.keys(M.tech), wants: M.research && M.research.id, x: X(seat), y: Y(seat) });
   return true;
 }
 
@@ -738,6 +905,7 @@ function weakLinks(S, k, least) {
 }
 
 /* ---------- rival minds ---------- */
+const atPeace = (S, A, B) => A.line === B.line && [A, B].some(M => M.parent && M.temper !== 'vengeful' && S.t - M.born < YOUNG);
 function think(S, k) {
   const M = S.minds[k], { o, m, ter, org, ore } = S, nuc = getB(S, M.nuc); if (!nuc) return;
   const src = []; for (let i = 0; i < N; i++) if (o[i] === k && !(S.d[i] > 0)) src.push([i, 0]);
@@ -754,9 +922,11 @@ function think(S, k) {
   }
   // strike
   for (const E of S.minds) {
-    if (!E || !E.alive || E.id === k) continue;
-    const odds = M.mass / (E.mass + 1);
-    if (M.mass < 90 || odds < temper.aggr) continue;
+    if (!E || !E.alive || E.id === k || atPeace(S, M, E)) continue;
+    // a young piece still hates what its parent hated, whatever the odds
+    const loyal = M.parent && M.temper !== 'vengeful' && S.t - M.born < YOUNG && M.line !== E.line;
+    const odds = M.mass / (E.mass + 1) * (loyal ? 4 : 1);
+    if (M.mass < (loyal ? 50 : 90) || odds < temper.aggr) continue;
     if (S.t < DIFF[S.diff].truce && !M.parent && !E.parent) continue;
     let aim = -1, bd = 34;
     if (M.temper === 'vengeful' || E.cells < 150) { const e = getB(S, E.nuc); if (e && F[e.i] < 60) aim = e.i; }
@@ -764,22 +934,27 @@ function think(S, k) {
     if (aim < 0) for (let i = 0; i < N; i++) if (o[i] === E.id && F[i] + m[i] < bd) { bd = F[i] + m[i]; aim = i; }
     if (aim >= 0) aims.push({ s: 3 + (E.id === M.parent ? 1 : 0) + Math.min(2, odds / 8), i: aim });
   }
+  // a beaten mind in reach gets everything, so that games end
+  const prey = S.minds.find(E => E && E.alive && E.id !== k && !atPeace(S, M, E) && E.cells < 200 && M.mass > E.mass * 6 && F[getB(S, E.nuc).i] < 40 && (S.t > DIFF[S.diff].truce || M.parent || E.parent));
+  if (prey) { const e = getB(S, prey.nuc); if (!M.pulls.some(p => p.x === e.x && p.y === e.y)) { M.pulls = []; setPull(S, k, e.x, e.y); } M.pulls.length = 1; }
   // feed
   let best = null;
-  for (let n = 0; n < 500; n++) {
+  for (let n = 0; n < 500 && !prey; n++) {
     const i = rint(S, N); if (F[i] > 45 || o[i] === k || ter[i] === ROCK) continue;
     let v = 0.7;
     if (org[i] > 1) v = org[i] * 0.55;
     if (ore[i] > 1) v = M.min < 70 ? 11 : 4;
     if (ter[i] === VENT) v = M.heat < 50 ? 10 : 3;
+    if (ter[i] === LODE) v = 12;
     if (ter[i] === BRINE) v = 0.2;
     if (o[i]) v *= 0.35;
     const s = v / (F[i] + 4);
     if (s > 0.02) (best = best || []).push({ s, i });
   }
+  for (const h of S.husks) if (!prey && !h.by && F[h.i] < 40) (best = best || []).push({ s: 14 / (F[h.i] + 4), i: h.i });
   if (best) { best.sort((a, b) => b.s - a.s); aims.push(...best.slice(0, 12)); }
   aims.sort((a, b) => b.s - a.s);
-  for (const a of aims) {
+  for (const a of prey ? [] : aims) {
     const urgent = a.s >= 3;
     if (M.pulls.some(p => Math.hypot(p.x - X(a.i), p.y - Y(a.i)) < 6)) continue;
     if (M.pulls.length >= max) { if (!urgent) break; if (M.pulls.some(p => p.urgent)) break; M.pulls.shift(); }
@@ -798,13 +973,19 @@ function think(S, k) {
     for (let n = 0; n < 40; n++) {
       const i = src[rint(S, src.length)][0]; if (m[i] < 1.5 || canPlace(S, k, type, i)) continue;
       let v = rnd(S);
-      if (type === 'digester') for (let e = 0; e < 40; e++) { const x = X(i) + rint(S, 9) - 4, y = Y(i) + rint(S, 9) - 4; if (inside(x, y)) { const j = y * W + x; v += (org[j] > 1 ? 0.6 : 0) + (ore[j] > 1 ? 1.4 : 0) + (ter[j] === VENT ? 1 : 0); } }
+      if (type === 'digester') for (let e = 0; e < 40; e++) { const x = X(i) + rint(S, 9) - 4, y = Y(i) + rint(S, 9) - 4; if (inside(x, y)) { const j = y * W + x; v += (org[j] > 1 ? 0.6 : 0) + (ore[j] > 1 ? 1.4 : 0) + (ter[j] === VENT ? 1 : ter[j] === LODE ? 1.8 : 0); } }
       if (type === 'spire') v += Math.hypot(X(i) - nuc.x, Y(i) - nuc.y) * 0.1;
       if (v > bv) { bv = v; at = i; }
     }
     if (at >= 0) build(S, k, type, at);
     break;
   }
+  // stoke what is useful now, and keep some heat back for growing
+  const foeNear = b => { for (let n = 0; n < 60; n++) { const x = b.x + rint(S, 17) - 8, y = b.y + rint(S, 17) - 8; if (inside(x, y) && o[y * W + x] && o[y * W + x] !== k) return true; } return false; };
+  const lost = S.pieces.some(p => p.owner === k);
+  const will = DIFF[S.diff].stoke;
+  for (const b of S.buildings) if (b.owner === k && b.prog >= 1)
+    b.stoke = will > (b.type === 'digester' || b.type === 'heart' || b.type === 'nucleus' ? 1 : 0) && (b.type === 'spire' || b.type === 'carapace' ? M.heat > 12 && foeNear(b) : b.type === 'ganglion' ? lost && M.heat > 12 : M.heat > (b.type === 'nucleus' ? 130 : 85));
   if (!M.research) { const can = Object.keys(TECH).filter(id => !canResearch(S, k, id)); if (can.length && M.min > 80) research(S, k, pick(S, can)); }
 }
 
@@ -819,17 +1000,19 @@ function judge(S) {
 function save(S) {
   const o = {};
   for (const k in S) o[k] = ArrayBuffer.isView(S[k]) ? { ta: S[k].constructor.name, v: Array.from(S[k], v => Math.round(v * 100) / 100) } : S[k];
-  o.ev = []; o.minds = S.minds.map(M => M && Object.assign({}, M, { pulls: M.pulls.map(p => ({ x: p.x, y: p.y, t: p.t, urgent: p.urgent })) }));
+  o.ev = []; o.minds = S.minds.map(M => M && Object.assign({}, M, { pulls: M.pulls.map(p => ({ x: p.x, y: p.y, t: p.t, n: p.n, urgent: p.urgent })) }));
   return JSON.parse(JSON.stringify(o));
 }
 function load(o) {
   const S = Object.assign({}, o), types = { Uint8Array, Float32Array, Int32Array };
   for (const k in S) if (S[k] && S[k].ta) S[k] = types[S[k].ta].from(S[k].v);
+  S.husks = S.husks || []; S.offers = S.offers || []; S.org0 = S.org0 || S.org.slice();
+  for (const M of S.minds) if (M) { for (const f of ['mem', 'own', 'deeds']) M[f] = M[f] || {}; M.line = M.line || (M.parent ? 1 : M.id); }
   scent = null; aura(S);
-  for (const M of S.minds) if (M) for (const p of M.pulls.splice(0)) { setPull(S, M.id, p.x, p.y); M.pulls[M.pulls.length - 1].t = p.t; }
+  for (const M of S.minds) if (M) for (const p of M.pulls.splice(0)) { setPull(S, M.id, p.x, p.y); const q = M.pulls[M.pulls.length - 1]; q.t = p.t; q.n = p.n || q.n; }
   return S;
 }
 
-Object.assign(root, { W, H, N, DT, INF, GROUND, ROCK, BRINE, VENT, T, DIFF, FACILITIES, TECH, TEMPERS, X, Y, inside, line,
-  newGame, step, setPull, clearPull, maxPulls, cost, canPlace, build, canResearch, research, cut, addQuake, weakLinks, count, getB, save, load });
+Object.assign(root, { W, H, N, DT, INF, GROUND, ROCK, BRINE, VENT, LODE, T, DIFF, FACILITIES, STOKE, TECH, PAIRS, OTHER, HUSK, MEMORY, YOUNG, HOME, TEMPERS, X, Y, inside, line,
+  newGame, step, setPull, movePull, clearPull, nextMove, route, maxPulls, stoke, dissolve, refund, useHusk, heir, thoughts, temperOf, atPeace, cost, canPlace, build, canResearch, research, cut, addQuake, weakLinks, count, getB, save, load });
 })(typeof module !== 'undefined' && module.exports ? module.exports : (window.Sim = {}));
