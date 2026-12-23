@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pitchmind</title>
+<meta name="claude:search" content="A real-time strategy game in the browser. You play a sentient alien tar that spreads over a pale salt planet, eats flora, ore and heat, and grows facilities and adaptations. Any piece cut off from your nucleus becomes a rival mind that knows what you knew. Also: RTS, hive mind, blob or creep strategy game.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Climate+Crisis:YEAR@1979..2050&family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: the map fills the screen; every panel is tar clinging to an edge of it. */
+:root {
+  --salt: #c3cfc6; --pitch: #0e0c13; --pitch-2: #221e2a; --bone: #f3ead6; --dim: #a9a3ab;
+  --you: #5fe3cf; --alarm: #ff4a64; --amber: #ffc21f; --flora: #ff9d88; --ore: #8fabff;
+  --display: "Climate Crisis", "Arial Black", Impact, sans-serif;
+  --body: "Familjen Grotesk", "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--salt); color: var(--bone); font: 500 15px/1.4 var(--body); overflow: hidden; overscroll-behavior: none; }
+canvas.map { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#over { touch-action: none; cursor: crosshair; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible + span { outline: 3px solid var(--amber); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.tar { background: var(--pitch); }
+.num { font-variant-numeric: tabular-nums; }
+
+#stock { position: fixed; top: 0; left: 0; display: flex; gap: 22px; padding: 10px 26px 12px 18px; border-radius: 0 0 30px 0; }
+#stock div { display: grid; grid-template-columns: auto auto; column-gap: 8px; align-items: baseline; }
+#stock span { grid-column: 1 / -1; font-size: 13px; color: var(--dim); }
+#stock b { font-size: 21px; line-height: 1.1; } #stock i { font-style: normal; font-size: 13px; color: var(--dim); min-width: 5ch; }
+#stock i.down { color: var(--alarm); }
+#s-mass { color: var(--you); } #s-min { color: var(--ore); } #s-heat { color: var(--amber); }
+
+#side { position: fixed; top: 0; right: 0; width: 236px; padding: 10px 16px 14px 20px; border-radius: 0 0 0 30px; }
+#keys { display: flex; justify-content: flex-end; gap: 4px; margin: 0 -8px 6px 0; }
+#keys button { padding: 5px 9px; border-radius: 10px; font-size: 14px; font-weight: 600; } #keys button:hover, #keys button[aria-pressed="true"] { background: var(--pitch-2); }
+.goal { display: flex; justify-content: space-between; font-size: 14px; }
+.bar { height: 7px; border-radius: 4px; background: var(--pitch-2); overflow: hidden; margin: 4px 0 10px; } .bar i { display: block; height: 100%; background: var(--you); border-radius: 4px; }
+#minds { display: grid; gap: 2px; margin: 0 -8px; max-height: 38vh; overflow-y: auto; }
+#minds button { display: grid; grid-template-columns: 12px 1fr auto; gap: 0 9px; align-items: center; text-align: left; padding: 5px 8px; border-radius: 10px; width: 100%; }
+#minds button:hover { background: var(--pitch-2); }
+#minds em { width: 12px; height: 12px; border-radius: 50%; } #minds strong { font-weight: 700; } #minds small { grid-column: 2 / -1; font-size: 13px; color: var(--dim); line-height: 1.25; }
+
+#news { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); width: min(430px, calc(100vw - 32px)); display: grid; gap: 6px; pointer-events: none; }
+#news button { pointer-events: auto; text-align: left; background: var(--pitch); border-radius: 16px; padding: 9px 16px; width: 100%; }
+#news .sev { background: var(--alarm); color: #1d0309; font-weight: 700; } #news .sev.warn { background: var(--amber); color: #1f1500; }
+#news .sev u { float: right; }
+
+#dock { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); max-width: 100vw; border-radius: 34px 34px 0 0; padding: 8px 18px 10px; }
+#hint { min-height: 42px; max-width: 640px; margin: 0 auto; padding: 0 6px 6px; font-size: 14px; line-height: 1.3; display: flex; align-items: center; justify-content: center; text-align: center; text-wrap: balance; }
+#hint.bad { color: #ff8d9d; }
+#tools { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+#tools button { flex: 0 0 auto; display: grid; justify-items: center; width: 82px; padding: 6px 2px 7px; border-radius: 18px; font-size: 13px; font-weight: 600; line-height: 1.2; position: relative; }
+#tools button:hover { background: var(--pitch-2); } #tools button[aria-pressed="true"] { background: var(--bone); color: var(--pitch); }
+#tools canvas { width: 40px; height: 40px; border-radius: 50%; background: var(--pitch); }
+#tools kbd { position: absolute; top: 5px; right: 9px; font: 600 12px var(--body); color: var(--dim); } #tools button[aria-pressed="true"] kbd { color: #5b5460; }
+#tools .cost { font-size: 12.5px; font-weight: 600; } #tools .cost b { color: var(--ore); } #tools .cost i { color: var(--amber); font-style: normal; font-weight: 700; }
+#tools button[aria-pressed="true"] .cost b { color: #2a49b8; } #tools button[aria-pressed="true"] .cost i { color: #8a5a00; }
+#tools .poor canvas { opacity: .4; } #tools .poor .cost { opacity: .75; }
+#tools hr { flex: 0 0 2px; border: 0; margin: 14px 4px; background: var(--pitch-2); }
+
+#adapt { position: fixed; left: 0; top: 50%; transform: translateY(-50%); width: 326px; max-width: calc(100vw - 16px); max-height: calc(100vh - 250px); overflow-y: auto; padding: 16px 18px 18px; border-radius: 0 34px 34px 0; }
+#adapt h2, .sheet h2 { margin: 0; font-size: 19px; font-weight: 700; text-wrap: balance; } #adapt > p { margin: 2px 0 10px; font-size: 14px; color: var(--dim); }
+#adapt ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+#adapt li button { width: 100%; text-align: left; padding: 8px 10px; border-radius: 14px; display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; background: linear-gradient(90deg, #235650 var(--p, 0%), var(--pitch-2) var(--p, 0%)); }
+#adapt li button:not([aria-disabled="true"]):hover { background: #35303f; } #adapt li button[aria-disabled="true"] { cursor: default; } #adapt li .no strong { color: var(--dim); }
+#adapt li span { grid-column: 1 / -1; font-size: 13.5px; color: #cfc8c6; line-height: 1.3; } #adapt li em { font-style: normal; font-size: 13px; font-weight: 600; }
+#adapt li .has em { color: var(--you); }
+
+.sheet { position: fixed; background: var(--pitch); left: 0; top: 0; bottom: 0; width: min(500px, 100vw); overflow-y: auto; padding: clamp(20px, 5vh, 52px) clamp(20px, 4vw, 48px); display: flex; flex-direction: column; gap: 18px; border-radius: 0 90px 40px 0; }
+.sheet h1 { font: 400 clamp(34px, 9.4vw, 54px)/.95 var(--display); font-variation-settings: "YEAR" 1998; margin: 0; color: var(--bone); animation: melt 9s ease-in-out infinite alternate; }
+@keyframes melt { from { font-variation-settings: "YEAR" 1990; } to { font-variation-settings: "YEAR" 2024; } }
+.sheet p { margin: 0; max-width: 44ch; font-size: 17px; line-height: 1.45; } .sheet p.big { font-size: 20px; line-height: 1.35; font-weight: 600; text-wrap: pretty; }
+.sheet dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; font-size: 15px; } .sheet dt { font-weight: 700; color: var(--you); } .sheet dd { margin: 0; }
+fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; font-weight: 700; }
+.seg { display: flex; gap: 6px; } .seg label { flex: 1; cursor: pointer; } .seg input { position: absolute; opacity: 0; } .seg span { display: block; text-align: center; padding: 9px 4px; border-radius: 14px; background: var(--pitch-2); font-weight: 600; } .seg input:checked + span { background: var(--bone); color: var(--pitch); }
+.go { background: var(--you); color: #04211d; font-weight: 700; font-size: 18px; padding: 13px 24px; border-radius: 22px; } .go:hover { background: #8bf0e0; } .quiet { padding: 10px 14px; border-radius: 16px; background: var(--pitch-2); font-weight: 600; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+#paused { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--pitch); padding: 10px 22px; border-radius: 20px; font-weight: 700; font-size: 18px; pointer-events: none; }
+
+@media (max-width: 860px) {
+  #stock { gap: 14px; padding: 8px 18px 9px 12px; } #stock i { display: none; } #stock b { font-size: 18px; } #stock div { grid-template-columns: auto; }
+  #side { width: auto; max-width: 54vw; padding: 8px 10px 10px 14px; } .goal { gap: 10px; white-space: nowrap; font-size: 13px; } #minds small, #keys .opt { display: none; } #minds { max-height: 22vh; } #news { top: auto; bottom: 172px; }
+  #dock { width: 100%; border-radius: 26px 26px 0 0; padding: 8px 8px 10px; } #tools button { width: 70px; } #tools kbd { display: none; }
+  .sheet { border-radius: 0; width: 100vw; } #adapt { top: 100px; transform: none; max-height: calc(100vh - 290px); }
+}
+@media (prefers-reduced-motion: reduce) { .sheet h1 { animation: none; } }
+</style>
+</head>
+<body>
+<canvas class="map" id="base"></canvas>
+<canvas class="map" id="over" aria-label="Map of the planet"></canvas>
+
+<div id="hud" hidden>
+  <div id="stock" class="tar num">
+    <div><span>Tar</span><b id="s-mass">0</b><i id="r-mass"></i></div>
+    <div><span>Mineral</span><b id="s-min">0</b><i id="r-min"></i></div>
+    <div><span>Heat</span><b id="s-heat">0</b><i id="r-heat"></i></div>
+  </div>
+  <aside id="side" class="tar">
+    <div id="keys">
+      <button id="b-pause" aria-pressed="false" title="Space">Pause</button>
+      <button id="b-speed" aria-pressed="false" title="Double speed">2×</button>
+      <button id="b-sound" class="opt" aria-pressed="true" title="Sound">Sound</button>
+      <button id="b-help" title="Rules and controls">Help</button>
+    </div>
+    <div class="goal num"><span>Ground held</span><span id="g-num"></span></div>
+    <div class="bar"><i id="g-bar"></i></div>
+    <div class="goal"><span id="g-minds"></span></div>
+    <div id="minds"></div>
+  </aside>
+  <section id="adapt" class="tar" hidden aria-label="Adaptations"><h2>Adaptations</h2><p id="a-note"></p><ul id="a-list"></ul></section>
+  <div id="dock" class="tar"><div id="hint" role="status"></div><div id="tools" role="toolbar" aria-label="Commands"></div></div>
+  <div id="paused" hidden>Paused</div>
+</div>
+<div id="news" aria-live="polite"></div>
+
+<section class="sheet" id="start" aria-label="Start">
+  <h1>Pitchmind</h1>
+  <p class="big">You are one thought spread through a lake of tar. Whatever is cut off from you stops being you.</p>
+  <p>Eat the planet, grow organs, and spread. If a piece loses its path back to your nucleus, you have seconds to rejoin it. After that it wakes as a rival that knows everything you knew.</p>
+  <dl>
+    <dt>Pull</dt><dd>Click the map. Your tar flows there. Click the mark again to let go.</dd>
+    <dt>Eat</dt><dd>Coral flora feeds you, blue ore builds organs, yellow vents give heat.</dd>
+    <dt>Watch</dt><dd>Beads mark weak links. Shears chew thin tar and fissures burn through it.</dd>
+    <dt>Win</dt><dd>Hold 40% of the ground and be the only mind left. Take a rival’s nucleus and all of it becomes you.</dd>
+  </dl>
+  <fieldset><legend>Planet</legend><div class="seg" id="diff">
+    <label><input type="radio" name="diff" id="d-calm" value="calm"><span>Calm</span></label>
+    <label><input type="radio" name="diff" id="d-standard" value="standard" checked><span>Standard</span></label>
+    <label><input type="radio" name="diff" id="d-fractious" value="fractious"><span>Fractious</span></label>
+  </div></fieldset>
+  <div class="row"><button class="go" id="b-start">Land on the planet</button><button class="quiet" id="b-resume" hidden>Back to the game</button></div>
+  <p style="font-size:14px;color:var(--dim)">Drag or WASD to move, scroll or pinch to zoom, Space to pause, 1 to 5 for organs, X to sever, T for adaptations, F to find your nucleus.</p>
+</section>
+
+<section class="sheet" id="end" hidden aria-label="Result">
+  <h1 id="e-title"></h1><p class="big" id="e-line"></p><dl id="e-stats"></dl>
+  <div class="row"><button class="go" id="b-again">Land somewhere new</button><button class="quiet" id="b-same">Same planet again</button></div>
+</section>
+
+<script src="sim.js"></script>
+<script src="render.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
