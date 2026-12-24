@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Pitchmind</title>
-<meta name="claude:search" content="A real-time strategy game in the browser. You play a sentient alien tar that spreads over a pale salt planet, eats flora, ore and heat, and grows facilities and adaptations. Any piece cut off from your nucleus becomes a rival mind that knows what you knew. Also: RTS, hive mind, blob or creep strategy game.">
+<meta name="claude:search" content="A real-time strategy game in the browser. You play a sentient alien tar that spreads over a pale salt planet, eats flora, ore and heat, and grows facilities and adaptations. Any piece cut off from your nucleus becomes a rival mind that knows what you knew. A short campaign pits you against human settlers with walls and fire. Also: RTS, hive mind, blob or creep strategy game.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Climate+Crisis:YEAR@1979..2050&family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
@@ -35,8 +35,7 @@ button:focus-visible, input:focus-visible + span { outline: 3px solid var(--ambe
 #s-mass { color: var(--you); } #s-min { color: var(--ore); } #s-heat { color: var(--amber); }
 
 #stock button { display: grid; justify-items: start; padding: 0; border-radius: 8px; } #stock button span { grid-column: auto; } #stock button[aria-pressed="true"] > span:first-child { color: var(--you); font-weight: 700; }
-#stock .scale { display: flex; border-radius: 4px; overflow: hidden; margin: 4px 0 1px; box-shadow: 0 0 0 1px #4a4552; } .scale u { width: 15px; height: 10px; } .scale u:nth-child(1) { background: #bdeee4; } .scale u:nth-child(2) { background: #86c4bb; } .scale u:nth-child(3) { background: #5b8f8a; } .scale u:nth-child(4) { background: #3c6463; } .scale u:nth-child(5) { background: #244244; } .scale u:nth-child(6) { background: #172a30; }
-#stock button small { display: flex; font-size: 12px; line-height: 1; color: var(--dim); } #stock button s { text-decoration: none; width: 30px; text-align: left; }
+#stock .scale { display: flex; border-radius: 6px; overflow: hidden; margin: 5px 0 1px; box-shadow: 0 0 0 1px #4a4552; } .scale u { text-decoration: none; font-size: 13px; font-weight: 700; line-height: 1; padding: 4px 7px; } .scale u:nth-child(1) { background: #e6d6bd; color: #1c1710; } .scale u:nth-child(2) { background: #1f4a4a; color: #eafffb; } .scale u:nth-child(3) { background: var(--you); color: #04211d; }
 #side { position: fixed; top: 0; right: 0; width: 236px; padding: 10px 16px 14px 20px; border-radius: 0 0 0 30px; }
 #keys { display: flex; justify-content: flex-end; gap: 4px; margin: 0 -8px 6px 0; }
 #keys button { padding: 5px 9px; border-radius: 10px; font-size: 14px; font-weight: 600; } #keys button:hover, #keys button[aria-pressed="true"] { background: var(--pitch-2); }
@@ -47,10 +46,16 @@ button:focus-visible, input:focus-visible + span { outline: 3px solid var(--ambe
 #minds button:hover { background: var(--pitch-2); }
 #minds em { width: 12px; height: 12px; border-radius: 50%; } #minds strong { font-weight: 700; } #minds small { grid-column: 2 / -1; font-size: 13px; color: var(--dim); line-height: 1.25; } #minds small.learn { color: var(--amber); } #minds small:empty { display: none; }
 
-#news { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); width: min(430px, calc(100vw - 32px)); display: grid; gap: 6px; pointer-events: none; }
+#brief { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); width: min(460px, calc(100vw - 32px)); pointer-events: none; }
+#news { display: grid; gap: 6px; } #hud:has(#adapt:not([hidden])) ~ #coach, #hud:has(#kin:not([hidden])) ~ #coach { display: none; }
+#coach { position: fixed; left: 0; top: 96px; width: 330px; border-radius: 0 30px 30px 0; padding: 16px 22px 18px 18px; display: grid; gap: 4px; } #coach h2 { margin: 0; font-size: 20px; line-height: 1.2; } #coach p { margin: 0; line-height: 1.4; text-wrap: pretty; } #coach small { font-size: 13px; color: var(--dim); } #coach :is(small, p):empty { display: none; }
+#coach #c-todo { color: var(--you); font-weight: 700; font-size: 16px; margin-top: 4px; } #coach .row { margin-top: 8px; gap: 6px; } #coach .row button { font-size: 14px; font-weight: 700; padding: 7px 14px; border-radius: 13px; background: var(--pitch-2); } #coach .row button:hover { background: #35303f; } #coach #c-next { background: var(--you); color: #04211d; } #coach #c-skip { margin-left: auto; background: none; color: var(--dim); font-weight: 600; padding-right: 0; }
 #news button { pointer-events: auto; text-align: left; background: var(--pitch); border-radius: 16px; padding: 9px 16px; width: 100%; }
 #news .sev { background: var(--alarm); color: #1d0309; font-weight: 700; } #news .sev.warn { background: var(--amber); color: #1f1500; }
-#news .sev u { float: right; }
+#news .radio { background: #1c2740; color: #d5e2ff; font-style: italic; } #news .gain { background: var(--you); color: #04211d; font-weight: 600; }
+.held #brief { display: none; } /* the card says it already */
+.lesson #dock { width: min(560px, 100vw); } .lesson #tools { justify-content: center; }
+.lesson #side .goal, .lesson #side .bar, .lesson #tools hr { display: none; }
 
 #dock { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); max-width: 100vw; border-radius: 34px 34px 0 0; padding: 8px 18px 10px; }
 #hint { min-height: 42px; max-width: 640px; margin: 0 auto; padding: 0 6px 6px; font-size: 14px; line-height: 1.3; display: flex; align-items: center; justify-content: center; text-align: center; text-wrap: balance; }
@@ -63,9 +68,11 @@ button:focus-visible, input:focus-visible + span { outline: 3px solid var(--ambe
 #tools .cost { font-size: 12.5px; font-weight: 600; } #tools .cost b { color: var(--ore); } #tools .cost i { color: var(--amber); font-style: normal; font-weight: 700; }
 #tools button[aria-pressed="true"] .cost b { color: #2a49b8; } #tools button[aria-pressed="true"] .cost i { color: #8a5a00; }
 #tools .poor canvas { opacity: .4; } #tools .poor .cost { opacity: .75; }
+#tools .want { box-shadow: inset 0 0 0 3px var(--you); animation: want 1.1s ease-in-out infinite alternate; } @keyframes want { to { box-shadow: inset 0 0 0 3px transparent; } }
+#pulls { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; } #pulls button { font-size: 13px; font-weight: 600; line-height: 1; padding: 6px 12px; border-radius: 10px; background: linear-gradient(90deg, #235650 var(--p), var(--pitch-2) var(--p)); color: var(--bone); } #pulls .full { background: var(--bone); color: var(--pitch); } #pulls .free { background: none; box-shadow: inset 0 0 0 1.5px #4a4552; color: var(--dim); cursor: default; }
 #tools hr { flex: 0 0 2px; border: 0; margin: 14px 4px; background: var(--pitch-2); }
 
-#adapt, #kin { position: fixed; left: 0; top: 50%; transform: translateY(-54%); width: 432px; max-width: calc(100vw - 16px); max-height: calc(100vh - 230px); overflow-y: auto; padding: 16px 18px 18px; border-radius: 0 34px 34px 0; }
+#adapt, #kin { position: fixed; left: 0; top: 96px; width: 432px; max-width: calc(100vw - 16px); max-height: calc(100vh - 108px - var(--dock, 180px)); scrollbar-width: thin; scrollbar-color: #4a4552 transparent; overflow-y: auto; padding: 16px 18px 18px; border-radius: 0 34px 34px 0; }
 #adapt h2, #kin h2, #offer h2, .sheet h2 { margin: 0; font-size: 19px; font-weight: 700; text-wrap: balance; } #adapt > p, #kin > p, #offer > p { margin: 2px 0 10px; font-size: 14px; color: var(--dim); }
 #adapt ul, #kin ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 #adapt li { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
@@ -74,11 +81,12 @@ button:focus-visible, input:focus-visible + span { outline: 3px solid var(--ambe
 #adapt li span { font-size: 13.5px; color: #cfc8c6; line-height: 1.3; } #adapt li em { font-style: normal; font-size: 13px; font-weight: 600; margin-top: auto; padding-top: 3px; }
 #adapt li .has { background: #1d4641; } #adapt li .has em { color: var(--you); } #adapt li .lost { background: none; box-shadow: inset 0 0 0 1px var(--pitch-2); } #adapt li .lost * { color: #8d8790; }
 
-#kin ul { gap: 4px; } #kin > p { margin-bottom: 4px; } #kin #k-note { color: var(--bone); font-weight: 600; margin-bottom: 10px; }
-#kin li { display: grid; grid-template-columns: auto auto 1fr; gap: 0 10px; align-items: center; padding: 7px 12px 8px; border-radius: 14px; background: var(--pitch-2); font-size: 13.5px; line-height: 1.3; }
-#kin small, #kin li div { grid-column: 1 / -1; } #kin small { font-size: 13px; color: var(--dim); } #kin strong { font-size: 15px; }
+#kin ul { gap: 4px; } #kin > p { margin-bottom: 8px; } #kin #k-note { color: var(--you); font-weight: 700; font-size: 15px; } #kin #k-heir { margin: 10px 0 0; }
+#k-steps { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; } #k-steps li { background: var(--pitch-2); padding: 8px 11px 9px; font-size: 13px; line-height: 1.3; color: #cfc8c6; border-radius: 4px; } #k-steps li:first-child { border-radius: 16px 4px 4px 16px; } #k-steps li:last-child { border-radius: 4px 16px 16px 4px; } #k-steps b { display: block; font-size: 15px; color: var(--bone); } #k-steps .on { background: #1d4641; }
+#k-list li { display: grid; grid-template-columns: auto auto 1fr; gap: 0 10px; align-items: center; padding: 7px 12px 8px; border-radius: 14px; background: var(--pitch-2); font-size: 13.5px; line-height: 1.3; }
+#kin small, #k-list li div { grid-column: 1 / -1; } #kin small { font-size: 13px; color: var(--dim); } #kin strong { font-size: 15px; }
 .pips { display: flex; gap: 4px; } .pips u { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #6d6674; } .n1 .pips u:nth-child(-n+1), .n2 .pips u:nth-child(-n+2), .n3 .pips u { background: var(--you); box-shadow: none; }
-#kin li div { display: flex; flex-wrap: wrap; gap: 2px 14px; } #kin li div:not(:empty) { margin-top: 3px; } #kin li b { font-weight: 600; font-size: 13px; } #kin li b.on { color: var(--amber); } #kin li em { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+#k-list li div { display: flex; flex-wrap: wrap; gap: 2px 14px; } #k-list li div:not(:empty) { margin-top: 3px; } #k-list li b { font-weight: 600; font-size: 13px; } #k-list li b.on { color: var(--amber); } #k-list li em { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
 
 #offer { position: fixed; left: 50%; bottom: 176px; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); padding: 16px 20px 18px; border-radius: 28px; text-align: center; }
 #o-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } #o-list button { background: var(--pitch-2); border-radius: 16px; padding: 10px 8px; display: grid; gap: 1px; align-content: start; } #o-list button:hover { background: #35303f; } #o-list span { font-size: 14px; color: #cfc8c6; }
@@ -92,17 +100,18 @@ button:focus-visible, input:focus-visible + span { outline: 3px solid var(--ambe
 .sheet dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; font-size: 15px; } .sheet dt { font-weight: 700; color: var(--you); } .sheet dd { margin: 0; }
 fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; font-weight: 700; }
 .seg { display: flex; gap: 6px; } .seg label { flex: 1; cursor: pointer; } .seg input { position: absolute; opacity: 0; } .seg span { display: block; text-align: center; padding: 9px 4px; border-radius: 14px; background: var(--pitch-2); font-weight: 600; } .seg input:checked + span { background: var(--bone); color: var(--pitch); }
+.sheet .note { font-size: 15px; margin-bottom: 8px; } #c-list { display: grid; gap: 4px; } #c-list button { text-align: left; display: grid; grid-template-columns: 1fr auto; gap: 0 12px; align-items: baseline; padding: 10px 16px; border-radius: 14px; background: var(--pitch-2); } #c-list button:hover:not(:disabled) { background: #35303f; } #c-list span { font-size: 14px; color: #cfc8c6; } #c-list button:disabled { background: none; box-shadow: inset 0 0 0 1.5px var(--pitch-2); cursor: default; } #c-list button:disabled * { color: var(--dim); } #c-list .done strong { color: var(--you); }
 .go { background: var(--you); color: #04211d; font-weight: 700; font-size: 18px; padding: 13px 24px; border-radius: 22px; } .go:hover { background: #8bf0e0; } .quiet { padding: 10px 14px; border-radius: 16px; background: var(--pitch-2); font-weight: 600; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 #paused { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--pitch); padding: 10px 22px; border-radius: 20px; font-weight: 700; font-size: 18px; pointer-events: none; }
 
-@media (max-width: 1340px) { #news { top: 84px; } }
-@media (min-width: 861px) and (max-width: 1340px) { #hud:has(#adapt:not([hidden])) ~ #news, #hud:has(#kin:not([hidden])) ~ #news { left: 446px; transform: none; width: min(430px, calc(100vw - 696px)); } }
+@media (max-width: 1340px) { #brief { top: 90px; } }
+@media (min-width: 861px) and (max-width: 1340px) { #hud:has(#adapt:not([hidden])) ~ #brief, #hud:has(#kin:not([hidden])) ~ #brief { left: 446px; transform: none; width: min(430px, calc(100vw - 696px)); } }
 @media (max-width: 860px) {
   #stock { gap: 14px; padding: 8px 18px 9px 12px; } #stock i { display: none; } #stock b { font-size: 18px; } #stock div { grid-template-columns: auto; } #stock button { display: none; }
-  #side { width: auto; max-width: 54vw; padding: 8px 10px 10px 14px; } .goal { gap: 10px; white-space: nowrap; font-size: 13px; } #minds small, #keys .opt { display: none; } #minds { max-height: 22vh; } #news { top: auto; bottom: 172px; }
+  #side { width: auto; max-width: 54vw; padding: 8px 10px 10px 14px; } .goal { gap: 10px; white-space: nowrap; font-size: 13px; } #minds small, #keys .opt { display: none; } #minds { max-height: 22vh; } #brief { top: 104px; } #coach { top: auto; bottom: calc(var(--dock, 180px) + 8px); left: 8px; right: 8px; width: auto; border-radius: 24px; padding: 12px 16px 13px; font-size: 14px; }
   #dock { width: 100%; border-radius: 26px 26px 0 0; padding: 8px 8px 10px; } #tools button { width: 70px; } #tools kbd { display: none; }
-  .sheet { border-radius: 0; width: 100vw; } #adapt, #kin { top: 100px; transform: none; max-height: calc(100vh - 290px); padding: 14px 10px; } #offer { bottom: auto; top: 110px; padding: 14px 12px; }
+  .sheet { border-radius: 0; width: 100vw; } #adapt, #kin { padding: 14px 10px; } #offer { bottom: auto; top: 110px; padding: 14px 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .sheet h1 { animation: none; } }
 </style>
@@ -116,7 +125,7 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; font-w
     <div><span>Tar</span><b id="s-mass">0</b><i id="r-mass"></i></div>
     <div><span>Mineral</span><b id="s-min">0</b><i id="r-min"></i></div>
     <div><span>Heat</span><b id="s-heat">0</b><i id="r-heat"></i></div>
-    <button id="b-depth" aria-pressed="false" title="Show how deep the tar is (V)"><span>Depth</span><span class="scale" aria-hidden="true"><u></u><u></u><u></u><u></u><u></u><u></u></span><small><s>0</s><s>4</s><s>8</s></small></button>
+    <button id="b-depth" aria-pressed="false" title="Show how deep the tar is (V)"><span>Show depth</span><span class="scale"><u>Thin</u><u>Firm</u><u>Deep</u></span></button>
   </div>
   <aside id="side" class="tar">
     <div id="keys">
@@ -125,30 +134,31 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; font-w
       <button id="b-sound" class="opt" aria-pressed="true" title="Sound">Sound</button>
       <button id="b-help" title="Rules and controls">Help</button>
     </div>
-    <div class="goal num"><span>Ground held</span><span id="g-num"></span></div>
+    <div class="goal num"><span id="g-label">Ground held</span><span id="g-num"></span></div>
     <div class="bar"><i id="g-bar"></i></div>
     <div class="goal"><span id="g-minds"></span></div>
     <div id="minds"></div>
   </aside>
   <section id="adapt" class="tar" hidden aria-label="Adaptations"><h2>Adaptations</h2><p id="a-note"></p><ul id="a-list"></ul></section>
-  <section id="kin" class="tar" hidden aria-label="Kin"><h2>Kin</h2><p>A mind cannot change itself. What breaks away from you lives, learns, and can be taken back: your tar reclaims its own faster than it beats strangers. A young piece fights your enemies first, unless it woke vengeful.</p><p id="k-note"></p><ul id="k-list"></ul></section>
-  <div id="dock" class="tar"><div id="hint" role="status"></div><div id="tools" role="toolbar" aria-label="Commands"></div></div>
+  <section id="kin" class="tar" hidden aria-label="Memories"><h2>Memories</h2><p>Lasting strengths you cannot learn yourself. Only a piece that has lived apart from you can.</p>
+    <ol id="k-steps"><li><b>1. Let go</b>Sever a piece, or lose one</li><li><b>2. Let it live</b>It learns from what it does</li><li><b>3. Take it back</b>Pull onto its nucleus</li></ol>
+    <p id="k-note"></p><ul id="k-list"></ul><p id="k-heir"></p></section>
+  <div id="dock" class="tar"><div id="pulls" class="num" aria-label="Your pulls"></div><div id="hint" role="status"></div><div id="tools" role="toolbar" aria-label="Commands"></div></div>
   <section id="offer" class="tar" hidden aria-label="Husk"><h2>You have covered the husk of a dead mind</h2><p>Take one thing from it.</p><div id="o-list"></div></section>
   <section id="organ" class="tar" hidden aria-label="Organ"><strong id="g-name"></strong><p id="g-does"></p><p id="g-state" class="num"></p><button id="g-stoke" aria-pressed="false">Stoke</button><button id="g-drop">Dissolve</button></section>
   <div id="paused" hidden>Paused</div>
 </div>
-<div id="news" aria-live="polite"></div>
+<section id="coach" class="tar" hidden aria-live="polite" aria-label="Guide"><small id="c-step" class="num"></small><h2 id="c-title"></h2><p id="c-text"></p><p id="c-todo" class="num"></p><div class="row"><button id="c-next"></button><button id="c-show">Show me</button><button id="c-skip"></button></div></section>
+<div id="brief"><div id="news" aria-live="polite"></div></div>
 
 <section class="sheet" id="start" aria-label="Start">
   <h1>Pitchmind</h1>
   <p class="big">You are one thought spread through a lake of tar. Whatever is cut off from you stops being you, and that is the only way you will ever change.</p>
-  <p>Eat the planet, grow organs, and spread. A piece that loses its path to your nucleus wakes as a rival. Out there it learns things you never could. Take it back and they are yours, if it has not outgrown you.</p>
   <dl>
-    <dt>Pull</dt><dd>Click the map and tar flows there. Drag a pull to move it, click it to drop it.</dd>
-    <dt>Eat</dt><dd>Coral flora feeds you. Blue ore builds organs but runs out; the rare pale lodes do not. Yellow vents give heat.</dd>
-    <dt>Stoke</dt><dd>Click an organ to burn heat in it. The same heat pays for adaptations.</dd>
-    <dt>Split</dt><dd>Lose a piece, on purpose or not, and let it live. Its memories make you stronger and allow more adaptations. If your nucleus falls, you wake in it.</dd>
-    <dt>Watch</dt><dd>Beads mark weak links. Shears chew thin tar and fissures burn through it.</dd>
+    <dt>Pull</dt><dd>Click the map and tar flows there from the rest of you. Drag a pull to move it, click it to drop it.</dd>
+    <dt>Depth</dt><dd>Thin tar tears easily. Firm tar holds. Deep tar spreads by itself and survives fissures.</dd>
+    <dt>Eat</dt><dd>Coral becomes tar. Blue ore gives mineral for organs, and pale lodes never run out. Yellow vents give heat, which stokes organs.</dd>
+    <dt>Split</dt><dd>A piece cut off from your nucleus wakes as a rival and learns things you cannot. Take it back and they are yours.</dd>
     <dt>Win</dt><dd>Hold 40% of the ground and be the only mind left. Take a rival’s nucleus and all of it becomes you.</dd>
   </dl>
   <fieldset><legend>Planet</legend><div class="seg" id="diff">
@@ -156,8 +166,10 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; font-w
     <label><input type="radio" name="diff" id="d-standard" value="standard" checked><span>Standard</span></label>
     <label><input type="radio" name="diff" id="d-fractious" value="fractious"><span>Fractious</span></label>
   </div></fieldset>
-  <div class="row"><button class="go" id="b-start">Land on the planet</button><button class="quiet" id="b-resume" hidden>Back to the game</button></div>
-  <p style="font-size:14px;color:var(--dim)">Drag or WASD to move, scroll or pinch to zoom, Space to pause, 1 to 5 for organs, E to stoke, X to sever, T for adaptations, K for kin, V for depth, F to find your nucleus. Right-click always pulls.</p>
+  <div class="row"><button class="go" id="b-learn">Learn to play</button><button class="quiet" id="b-start">Land on the planet</button><button class="quiet" id="b-resume" hidden>Back to the game</button></div>
+  <fieldset><legend>Campaign: first contact</legend><p class="note">No other mind is here. Then the settlers land, with walls and fire. What you remember carries over between chapters.</p><div id="c-list"></div></fieldset>
+  <p style="font-size:14px;color:var(--dim)">Drag or WASD to move, scroll or pinch to zoom, Space to pause, 1 to 5 for organs, E to stoke, X to sever, T for adaptations, M for memories, V for depth, F to find your nucleus. Right-click always pulls.</p>
+  <div class="row"><button class="quiet" id="b-tips" aria-pressed="true">Tips are on</button></div>
 </section>
 
 <section class="sheet" id="end" hidden aria-label="Result">
@@ -166,6 +178,8 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; font-w
 </section>
 
 <script src="sim.js"></script>
+<script src="town.js"></script>
+<script src="guide.js"></script>
 <script src="render.js"></script>
 <script src="ui.js"></script>
 </body>
