@@ -89,7 +89,7 @@ const HUSK = {
 // from what they actually do, and become yours when you take the piece back. Up to three of each.
 const MEMORY = {
   feast: { name: 'Appetite',  need: 130, deed: 'eats 130 worth of coral and ore', does: 'You eat 30% faster.' },
-  far:   { name: 'Wandering', need: 130, deed: 'spreads over 130 more cells',     does: 'Your tar flows 20% faster.' },
+  far:   { name: 'Wandering', need: 180, deed: 'spreads over 180 more cells',     does: 'Your tar flows 20% faster.' },
   blood: { name: 'Cruelty',   need: 110, deed: 'burns away 110 of others’ tar',   does: 'You do 20% more damage.' },
   hunt:  { name: 'Stalking',  need: 2,   deed: 'eats 2 shears',                   does: 'Shears bite you 30% less.' },
   scar:  { name: 'Grief',     need: 15,  deed: 'loses over half of itself and lives 15 s', does: 'Your severed pieces stay loyal 6 s longer.' },
