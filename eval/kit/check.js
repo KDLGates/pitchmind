@@ -1,4 +1,4 @@
-// Holds a framework to the contract, on the game itself: do runs repeat, does going back arrive where it should?
+// Tests the plumbing between a framework and the kit, on the game itself, and says nothing about whether the framework is the right one: do runs repeat, does going back arrive where it should?
 'use strict';
 const { Session } = require('./session.js');
 async function check(fw, { warps = Object.keys(fw.warps), seconds, tell = () => { } } = {}) {

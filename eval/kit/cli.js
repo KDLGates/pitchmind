@@ -1,7 +1,9 @@
 // The commands every framework has. A game's eval/run.js is one line: require('./kit/cli.js').main(require.resolve('./framework.js'))
 'use strict';
 const fs = require('fs'), path = require('path'), store = require('./store.js'), D = require('./dossier.js'), R = require('./report.js'), J = require('./judge.js'), { Session, resolve } = require('./session.js'), { sumUp } = require('./interest.js');
-const HELP = `
+const FIRST = `${require('./product.json').name}'s kit is a recommendation. Develop the framework that is right for your game yourself: see kit/README.md.`;
+const HELP = `${FIRST}
+
 Playing (costs no tokens)
   about                                   bots, starting points, signals, actions
   check   [--warps a,b]                   does the framework keep its promises: runs repeat, going back works
@@ -42,7 +44,7 @@ async function main(framework) {
   const tell = v => { for (const [k, s] of [['FUN', v.fun], ['BALANCE', v.balance], ...Object.entries(v.aspects)]) console.log(`${k.padEnd(12)} ${s.score}/7  ${s.verdict}\n${s.evidence.map(e => `               ${e.run} ${e.t} s: ${e.what}`).join('\n')}`); for (const d of v.dull) console.log(`dull         ${d.run} ${d.from}-${d.to} s: ${d.why}`); for (const c of v.changes) console.log(`change       ${c.change} (should move: ${c.should_move})`); for (const n of v.next) console.log(`next         ${n.bot} from ${n.warp}, ${n.seeds} seeds: ${n.why}`); for (const n of v.refused) console.log(`refused      ${n.bot} from ${n.warp}: ${n.refused}`); for (const u of v.unsure) console.log(`unsure       ${u}`); console.log(v.faults.length ? `NOT SUPPORTED BY THE RECORDING\n  ${v.faults.join('\n  ')}` : 'Every citation is in the recording.'); };
 
   if (cmd === 'about') { console.log(`${fw.title}\n${fw.promise}`); for (const [h, o] of [['Bots', fw.bots], ['Starting points', fw.warps], ['Signals', fw.signals], ['Actions', fw.actions]]) { console.log(`\n${h}`); for (const [k, v] of Object.entries(o || {})) console.log(`  ${k.padEnd(12)} ${typeof v === 'string' ? v : v.intent ? `${v.intent} Skill: ${v.skill}. Help: ${v.help || 'none'}` : `${v.role}: ${v.text}`}`); } const H = require('./heuristics.js'); console.log('\nHeuristics, which this game may set for itself'); for (const [k, h] of Object.entries(H.HEURISTICS)) console.log(`  ${k.padEnd(12)} ${H.value(fw, k)}${H.value(fw, k) !== h.value ? ` (the kit has ${h.value})` : ''}: ${h.means}. Can mislead: ${h.wrong}`); return 0; }
-  if (cmd === 'check') return (await require('./check.js').check(fw, { warps: list('warps', Object.keys(fw.warps)), tell: console.log })).some(r => !r.ok) ? 1 : 0;
+  if (cmd === 'check') { const bad = (await require('./check.js').check(fw, { warps: list('warps', Object.keys(fw.warps)), tell: console.log })).some(r => !r.ok); console.log(bad ? '\nSomething in the plumbing does not hold.' : `\nThe plumbing works. Whether this framework measures what matters in this game is yours to judge. ${FIRST}`); return bad ? 1 : 0; }
   if (cmd === 'play') return play(a[0], jobs(list('bots', Object.keys(fw.bots)), list('warps', Object.keys(fw.warps).slice(0, 1).concat(opt('warps') ? Object.keys(fw.warps).slice(1) : [])), +opt('seeds', 8), +opt('seconds') || undefined));
   if (cmd === 'report') { const runs = store.read(fw, a[0]); console.log(D.table(D.rows(fw, runs)) + '\n\nDesign rules'); const bad = showRules(rules(runs)); console.log('\nWorth a look'); for (const p of D.pick(fw, runs)) console.log(`  ${p.run.id}: ${p.why}\n    ${p.run.sum.moments.map(m => `${Math.round(m.t)} ${m.kind}`).join(', ')}`); return bad ? 1 : 0; }
   if (cmd === 'compare') {
