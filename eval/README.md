@@ -88,7 +88,7 @@ Runs go in `runs/`, which is not committed. What they taught us goes in `finding
 
 ## Known weak spots
 
-- `pressure` sits near .5 whenever a fissure is under you or ground changes hands, so the kit counted no quiet stretches in games that plainly had them. Q1 is Pitchmind's own measure, but it counts small pieces coming off as news and is probably too kind as well.
+- `pressure` sits near .5 whenever a fissure is under you or ground changes hands, so the kit misses most quiet stretches. It counted a little over two minutes in a game where nothing much happened for ten. Q1 is Pitchmind's own measure, but it counts small pieces coming off as news and is probably too kind as well.
 - A crossroads looks four minutes ahead. A memory that pays off later than that is not counted.
 - Moments from one game resemble each other. Check a close result game by game before believing it.
 - The scripted player chooses what to cut by a simple rule. A person may cut better pieces at better moments.
