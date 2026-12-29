@@ -6,7 +6,7 @@ This framework is Pitchmind's own. The game is about the parts of you that come 
 - **Crossroads** (`crossroads.js`). A game is saved exactly at a real decision, such as a piece adrift. Each answer is then carried on into the same futures by the same player. That shows whether the answer matters and whether one answer is always right, which a win rate cannot.
 - **Whole games** (`framework.js`). Players who differ in intent and skill, for how games end and whether the levels suit their players.
 
-Saving and replaying runs, playing many at once, and the pages that show them come from [Fun Lab](https://github.com/KDLGates/fun-lab)'s shared kit, copied into `kit/`. The kit is a recommendation. Its general measure of boredom is shown but no rule here rests on it, because quiet with something to weigh is good in this game.
+Saving and replaying runs, playing many at once, and the pages that show them come from [Fun Lab](https://github.com/KDLGates/fun-lab)'s shared kit, copied into `kit/`. The kit is a recommendation ([its own words](kit/README.md)), and this framework is ours to change. Its general measure of boredom is shown but no rule here rests on it, because quiet with something to weigh is good in this game.
 
 Nothing here has been played by a person. Every number is about scripted players, and says so when it is quoted.
 
