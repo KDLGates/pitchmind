@@ -1,0 +1,23 @@
+// The promises in README.md that a script can hold. Short stretches of play, never a playtest.   node eval/test.js
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), G = require('../sim.js'), P = require('../play.js'), players = require('./players.js'), fw = require('./framework.js'), { Session } = require('./kit/session.js');
+const go = async (bot, seed, secs, warp = 'start', more = {}) => { const s = await Session.open(fw, { warp, seed, bot, ...more }); await s.to(s.t0 + secs); return s; }, seen = async s => { const r = await s.record(); return JSON.stringify([r.looks, r.events]); };
+let n = 0; const ok = what => { n++; console.log('ok   ' + what); };
+(async () => {
+  { // P1: the game measured here is the one play.js plays
+    const S = G.newGame(4, 'calm'), m = P.newMemo('steady'); while (S.t < 260) { P.drive(S, m); G.step(S); S.ev = []; } const a = await go('steady', 4, 260, 'calm'); assert.equal((await a.record()).looks.at(-1).ground, Math.round(S.minds[1].cells / S.land * 1000) / 10); ok('a player that never slips plays exactly what play.js plays'); }
+  { // P2: runs repeat and go back exactly, with a piece adrift, in the campaign, and with another game played in between
+    for (const [b, w, t] of [['splitter@regular', 'adrift', 70], ['steady@novice', 'ch2', 90], ['splitter@expert', 'kin', 70]]) { const a = await go(b, 2, t, w), one = await seen(a), c = await go(b, 2, t, w); assert.equal(await seen(c), one, `${b} from ${w}`); const end = (await a.record()).end; await a.rewind(a.t0 + (end - a.t0) * 0.6); await go('steady@expert', 5, 7); await a.to(end); assert.equal(await seen(a), one, `${b} from ${w}, gone back`); } ok('runs repeat, and go back exactly, whatever is played in between'); }
+  { // P3: less skill decides less often. (How much ground it holds is no test: in a pilot the slow players spread as far)
+    const acts = {}; for (const s of Object.keys(players.SKILLS)) { acts[s] = 0; for (let k = 1; k <= 2; k++) { const S = G.newGame(k, 'calm'), m = players.memo('steady@' + s, k); let had = new Set(); while (S.t < 100) { players.before(S, m); G.step(S); players.after(S, m); S.ev = []; for (const p of S.minds[1].pulls) if (!had.has(p)) { had.add(p); acts[s]++; } } } } assert(acts.novice < acts.regular && acts.regular < acts.expert, JSON.stringify(acts)); ok(`less skill decides less often, in pulls over 100 s: ${JSON.stringify(acts)}`); }
+  { // P4: the peaceful player never pulls into somebody else
+    const s = await Session.open(fw, { warp: 'contact', seed: 1, bot: 'grower@expert' }); for (let k = 0; k < 12; k++) { await s.to(s.t0 + 5 * k + 5); const st = G.load(require('./world.js').forPage(await s.world.save())), h = G.getB(st, st.minds[1].nuc); for (const p of st.minds[1].pulls) { const o = st.o[p.y * G.W + p.x]; assert(!o || o === 1 || Math.hypot(p.x - h.x, p.y - h.y) < 10, `pulls into ${o}`); } } ok('the grower keeps to itself'); }
+  { // P5: a game played by hand is remade from its orders, and a refused order says why
+    const s = await go('hand', 2, 5); assert.equal(await s.do({ act: { do: 'pull', with: [23, 43] } }), null); await s.to(12); assert.match(await s.do({ act: { do: 'build', with: ['heart', 90, 30] } }), /your own tar/); assert.equal(await s.do({ act: { do: 'build', with: ['digester', 20, 43] } }), null); await s.to(25); assert.equal(await s.do({ act: { do: 'cut', with: [21, 36, 21, 50] } }), null); await s.to(30);
+    const r = await s.record(), b = await Session.open(fw, r.recipe); await b.to(30); assert.deepEqual((await b.record()).looks, r.looks); assert(r.events.some(e => e.kind === 'severed'), 'the cut cut nothing'); assert.match(await s.world.text(), /Adrift: \d+ cells/); ok('a game played by hand can be remade from its orders'); }
+  { // P6: help is counted, and the spoiled game is one with nobody to fear
+    const s = await go('steady@regular', 1, 5); assert.equal(await s.do({ act: { set: { 'minds.1.min': 500 } } }), null); assert.equal((await s.record()).help, 1); const x = await go('steady@regular', 1, 60, 'start', { spoiled: true }); const r = await x.record(); assert(r.looks[2].standing > 0.8, String(r.looks[2].standing)); assert.equal(r.help, 0); ok('help is counted, and a spoiled game is spoiled'); }
+  { // P7: findings are complete, and name a build that exists
+    const f = path.join(__dirname, 'findings.jsonl'); if (fs.existsSync(f)) for (const l of fs.readFileSync(f, 'utf8').trim().split('\n').map(l => JSON.parse(l))) for (const k of ['id', 'day', 'rules', 'player', 'saw', 'evidence', 'status']) assert(l[k], `${l.id} has no ${k}`); ok('every finding is complete'); }
+  console.log(n + ' checks passed');
+})().catch(e => { console.error(e); process.exit(1); });

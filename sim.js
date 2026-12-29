@@ -1074,7 +1074,13 @@ function load(o) {
   return S;
 }
 
-const inner = { rnd, pick, distField, kill, did, defMul, NB4, NB8, perish, repath, clearMind, setTown(t) { town = t; } }; // for town.js
+// What a step keeps outside the state: the smell shears follow, and the reach of organs. A player's save does without them and
+// works them out again a moment later. Playtests need them to go back to a moment exactly (eval/world.js).
+const residue = {
+  take: () => ({ scent: scent && scent.slice(), eat: eatMul.slice(), flow: flowMul.slice(), def: defMul.slice() }),
+  put(r) { scent = r.scent && r.scent.slice(); eatMul.set(r.eat); flowMul.set(r.flow); defMul.set(r.def); },
+};
+const inner = { residue, rnd, pick, distField, kill, did, defMul, NB4, NB8, perish, repath, clearMind, setTown(t) { town = t; } }; // for town.js
 Object.assign(root, { inner, W, H, N, DT, INF, GROUND, ROCK, BRINE, VENT, LODE, T, DIFF, FACILITIES, STOKE, TECH, PAIRS, OTHER, HUSK, MEMORY, LESSON, YOUNG, HOME, TEMPERS, X, Y, inside, line,
   newGame, newLesson, regrow, letGo, learning, lessons, level, step, setPull, movePull, clearPull, nextMove, route, maxPulls, stoke, dissolve, refund, useHusk, heir, thoughts, temperOf, atPeace, cost, canPlace, build, canResearch, research, cut, addQuake, weakLinks, count, getB, save, load });
 })(typeof module !== 'undefined' && module.exports ? module.exports : (window.Sim = {}));

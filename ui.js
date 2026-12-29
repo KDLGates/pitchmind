@@ -455,7 +455,9 @@ function title() { // two minds play each other behind the title
   S = Sim.newGame(3, 'standard'); S.minds[1].ai = true; mode = 'title'; for (let i = 0; i < 450; i++) Sim.step(S); S.ev.length = 0;
   titleCam();
 }
-window.game = { moment, get S() { return S; }, get lesson() { return lesson; }, get card() { return card; }, view, ui, hud, tip,
+// For pictures of playtests (eval/framework.js): any saved state, held still, with all of the map in view
+function show(o) { begin(Sim.load(o)); view.cam = { x: Sim.W / 2, y: Sim.H / 2, z: view.minZoom() }; view.clamp(); ui.weak = Sim.weakLinks(S, 1, 14); pause(true); $('paused').hidden = true; }
+window.game = { moment, show, get S() { return S; }, get lesson() { return lesson; }, get card() { return card; }, view, ui, hud, tip,
   skip(sec) { for (let i = 0; i < sec * 10 && mode === 'play' && !S.over; i++) { Sim.step(S); events(); if (lesson && i % 2) teach(); } ui.weak = Sim.weakLinks(S, 1, 14); routes(); lookForTips(performance.now()); hud(); } }; // for poking at from the console
 
 function boot(d) {
