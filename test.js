@@ -1,5 +1,4 @@
-// node test.js           checks the rules, then plays whole games with the rival AI in your seat
-// node test.js balance   more games, for tuning
+// node test.js   checks the rules, then plays whole games with scripted players. For balance runs see play.js.
 const assert = require('assert');
 const G = require('./sim.js');
 const run = (S, sec) => { for (let i = 0; i < sec * 10 && !S.over; i++) G.step(S); };
@@ -236,36 +235,18 @@ function play(seed, diff, mins, temper) {
   console.log('   ' + log.join('\n   '));
   return S;
 }
-// The rival AI in your seat expands but never commits. This stand-in does what a person would:
-// grow for four minutes, then put most pulls on one rival nucleus at a time.
-function focused(seed, diff) {
-  const S = G.newGame(seed, diff), M = S.minds[1]; M.ai = true; S.cuts = 0;
-  while (!S.over && S.t < 1500) {
-    if (S.t > 240 && S.tick % 50 === 0 && nucOf(S, 1)) {
-      const nuc = nucOf(S, 1), far = m => Math.hypot(nucOf(S, m.id).x - nuc.x, nucOf(S, m.id).y - nuc.y);
-      const foe = S.minds.filter(m => m && m.alive && m.id !== 1).sort((a, b) => a.cells + far(a) * 4 - b.cells - far(b) * 4)[0];
-      M.think = S.tick % 300 ? 6 : 0.1; // still builds and adapts now and then
-      if (foe) { const b = nucOf(S, foe.id), n = G.maxPulls(S, 1); M.pulls = []; for (let i = 0; i < n - 1; i++) G.setPull(S, 1, b.x, b.y); }
-      for (const b of S.buildings) if (b.owner === 1 && b.prog >= 1) b.stoke = b.type === 'spire' || (M.heat > 60 && b.type !== 'ganglion'); // a person burns heat to push
-    }
-    G.step(S); for (const e of S.ev) if (e.k === 'severed') S.cuts++; S.ev = [];
+check('every checkpoint opens at the moment it is named for, and plays on', () => {
+  const { STAGES, open } = require('./stages.js');
+  for (const g of STAGES) {
+    const S = open(g.id); assert(g.when(S), g.id + ' is not at its moment; run node stages.js ' + g.id); assert(!S.minds[1].ai && S.minds[1].cells > 0 && !S.over, g.id);
+    const t = S.t; run(S, 20); assert(S.over || Math.abs(S.t - t - 20) < 0.2, g.id);
+    for (let i = 0; i < G.N; i++) assert(Number.isFinite(S.m[i]) && (S.o[i] === 0) === (S.m[i] === 0), g.id + ' has a bad cell');
   }
-  return S;
-}
-const tell = (S, s, d) => `seed ${s} ${d}: ${S.over ? (S.over.won ? 'won' : 'lost') : 'undecided'} at ${(S.t / 60).toFixed(1)} min, ${S.cuts} cuts, ${S.woken} woken from you, ground ${(S.minds[1].cells / S.land * 100).toFixed(0)}%`;
-if (process.argv[2] === 'dump') { const S = focused(+process.argv[4], process.argv[3]), n = nucOf(S, 1); console.log(tell(S, process.argv[4], process.argv[3]), JSON.stringify(n), 'pulls', S.minds[1].pulls.map(p => [p.x, p.y])); console.log(S.minds.filter(m => m && m.alive).map(m => [m.name, m.temper, m.cells, m.mass | 0, m.min | 0, m.heat | 0, Object.keys(m.tech).join('+'), m.pulls.map(p => p.x + ',' + p.y).join(' ')].join(' | ')).join('\n')); for (let y = -4; y < 5; y++) console.log(Array.from({ length: 9 }, (_, x) => { const i = at(n.x + x - 4, n.y + y); return S.ter[i] === 1 ? '  ## ' : S.o[i] + ':' + S.m[i].toFixed(1).padStart(3); }).join(' ')); }
-else if (process.argv[2] === 'one') console.log(tell(focused(+process.argv[4], process.argv[3]), process.argv[4], process.argv[3]));
-else if (process.argv[2] === 'balance') {
-  // one process per map, as many at a time as there are cores
-  const { execFile } = require('child_process'), jobs = [], out = [], max = Math.max(2, require('os').cpus().length - 1);
-  for (const d of ['calm', 'standard', 'fractious']) for (let s = 1; s <= 8; s++) jobs.push([d, s]);
-  const total = jobs.length, next = () => { const j = jobs.shift(); if (!j) return; execFile(process.execPath, [__filename, 'one', ...j], (e, o) => { out.push(e ? j + ' FAILED ' + e.message : o.split('\n').find(l => l.startsWith('seed'))); if (out.length === total) console.log(out.sort().join('\n')); next(); }); };
-  for (let n = 0; n < max; n++) next();
-} else {
-  check('committed play can win on calm', () => { // a stand-in player on four maps: 12 of 20 is what it manages over more
-    let won = 0; for (let s = 1; s <= 4; s++) { const S = focused(s, 'calm'); won += !!(S.over && S.over.won); console.log('       ' + tell(S, s, 'calm')); }
-    assert(won >= 2);
-  });
-  play(3, 'standard', 12);
-}
+});
+check('committed play can win on calm', () => { // a scripted player on four maps; play.js has the longer runs
+  const P = require('./play.js'); let won = 0;
+  for (let s = 1; s <= 4; s++) { const r = P.run({ kind: 'game', style: 'steady', diff: 'calm', seed: s }); won += r.result === 'won'; console.log(`       seed ${s}: ${r.result} at ${r.min.toFixed(1)} min`); }
+  assert(won >= 2);
+});
+play(3, 'standard', 12);
 console.log(passed + ' checks passed');

@@ -386,6 +386,21 @@ function chapter(n) {
   begin(Town.newChapter(n, document.querySelector('input[name=diff]:checked').value, mem)); land();
   card = { id: 'intro', title: C.name, text: C.intro, hold: true, todo: C.goal + '. It lies to the east.', at: { x: S.town.x, y: S.town.y } }; coach();
 }
+/* ---------- moments: checkpoints taken from real games, see stages.js ---------- */
+let saves = null; // fetched only when someone opens the list
+function getSaves() {
+  return saves = saves || new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'saves.js'; s.onload = ok; s.onerror = () => { saves = null; no(new Error('saves.js did not load')); }; document.head.append(s); });
+}
+$('moments').ontoggle = () => { if ($('moments').open) getSaves().then(moments, () => { $('m-list').textContent = 'The saved moments could not be loaded. Close this and open it again to retry.'; }); };
+function moments() {
+  const box = $('m-list'); box.textContent = '';
+  for (const g of Stages.STAGES) { if (!window.Saves[g.id]) continue; const b = document.createElement('button'), a = document.createElement('strong'), d = document.createElement('span'); b.id = 'mo-' + g.id; a.textContent = g.name; d.textContent = g.note; b.append(a, d); b.onclick = () => moment(g.id); box.append(b); }
+}
+async function moment(id) {
+  wakeSound(); await getSaves(); const g = Stages.STAGES.find(q => q.id === id), at = window.Saves[id].look, state = await Stages.unpack(id); // loaded first: begin() must not see half a game
+  begin(state); view.cam = { x: at.x, y: at.y, z: Math.max(15, view.minZoom()) }; view.clamp(); ui.weak = Sim.weakLinks(S, 1, 14);
+  card = { id: 'moment', title: g.name, text: g.note, hold: true, at }; coach();
+}
 /* ---------- starting and ending ---------- */
 function land() { const n = Sim.getB(S, S.minds[1].nuc); view.cam = { x: n.x + 5, y: n.y, z: Math.max(17, view.minZoom()) }; view.clamp(); }
 function wakeSound() { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch { AC = null; } }
@@ -402,9 +417,10 @@ function begin(state) {
 }
 function finish() {
   mode = 'end'; const o = S.over, M = S.minds[1], m = Math.floor(S.t / 60), s = Math.floor(S.t % 60);
-  if (o.town && o.won) { const mems = known.mems = known.mems || []; mems[o.chapter] = Object.assign({}, M.mem); known.camp = Math.max(known.camp || 0, o.chapter + 1); keep(); chapters(); }
-  const V = S.town, more = V && o.won && CHAPTERS[V.n + 1]; set('b-again', !V ? 'Land somewhere new' : more ? `Next: ${more.name}` : o.won ? 'Land on a planet' : 'Try again'); set('b-same', V ? 'All chapters' : 'Same planet again');
+  if (o.town && o.won && !S.stage) { const mems = known.mems = known.mems || []; mems[o.chapter] = Object.assign({}, M.mem); known.camp = Math.max(known.camp || 0, o.chapter + 1); keep(); chapters(); }
+  const V = S.town, more = V && o.won && !S.stage && CHAPTERS[V.n + 1]; set('b-again', !V ? 'Land somewhere new' : more ? `Next: ${more.name}` : o.won ? 'Land on a planet' : 'Try again'); set('b-same', V ? 'All chapters' : 'Same planet again');
   $('b-again').onclick = () => !V ? start(fresh()) : more ? chapter(V.n + 1) : o.won ? start(fresh()) : chapter(V.n); $('b-same').onclick = () => { if (!V) return start(S.seed); $('end').hidden = true; toTitle(); $('c-list').scrollIntoView({ block: 'center' }); };
+  if (S.stage) { const id = S.stage; set('b-again', 'Play this moment again'); $('b-again').onclick = () => moment(id); set('b-same', 'Back to the start'); $('b-same').onclick = () => { $('end').hidden = true; toTitle(); }; }
   set('e-title', V ? o.won ? CHAPTERS[V.n].name : 'Burned out' : o.won ? 'One mind' : 'Someone else'); set('e-line', V && o.won ? CHAPTERS[V.n].end : V && o.by === 'The settlers' ? 'They burned your nucleus, and no lost piece of you was left to wake in.' : o.won ? 'There is no tar on this planet that is not you.' : o.child ? `${o.by} took your nucleus. It used to be you, and no other piece of you was left to wake in.` : `${o.by} took your nucleus, and no lost piece of you was left to wake in.`);
   $('e-stats').innerHTML = ''; for (const [a, b] of V ? [['Time', `${m} min ${s} s`], ['Buildings taken', `${V.fallen} of ${V.count}`], ['Soldiers swallowed', V.lost], ['Settlers who got away', V.fled + V.units.filter(u => u.kind === 'settler').length], ['Memories you carry', Object.values(M.mem).reduce((a, b) => a + b, 0)]] : [['Time', `${m} min ${s} s`], ['Ground held', Math.round(M.cells / S.land * 100) + '%'], ['Rivals that were you', S.woken], ['Minds absorbed', taken], ['Memories brought home', Object.values(M.mem).reduce((a, b) => a + b, 0)], ['Bodies you have woken in', 1 + (S.lives || 0)]]) { const d = document.createElement('dt'), v = document.createElement('dd'); d.textContent = a; v.textContent = b; $('e-stats').append(d, v); }
   $('hud').hidden = true; $('end').hidden = false; $('news').textContent = ''; card = null; queue = []; coach(); ui.ghost = ui.cut = null; ui.next = ui.moving = null; ui.sel = 0; ui.depth = false; $('b-depth').setAttribute('aria-pressed', false); ui.pulls = false; $('b-again').focus();
@@ -439,7 +455,7 @@ function title() { // two minds play each other behind the title
   S = Sim.newGame(3, 'standard'); S.minds[1].ai = true; mode = 'title'; for (let i = 0; i < 450; i++) Sim.step(S); S.ev.length = 0;
   titleCam();
 }
-window.game = { get S() { return S; }, get lesson() { return lesson; }, get card() { return card; }, view, ui, hud, tip,
+window.game = { moment, get S() { return S; }, get lesson() { return lesson; }, get card() { return card; }, view, ui, hud, tip,
   skip(sec) { for (let i = 0; i < sec * 10 && mode === 'play' && !S.over; i++) { Sim.step(S); events(); if (lesson && i % 2) teach(); } ui.weak = Sim.weakLinks(S, 1, 14); routes(); lookForTips(performance.now()); hud(); } }; // for poking at from the console
 
 function boot(d) {

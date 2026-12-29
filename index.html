@@ -100,7 +100,7 @@ button:focus-visible, input:focus-visible + span { outline: 3px solid var(--ambe
 .sheet dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; font-size: 15px; } .sheet dt { font-weight: 700; color: var(--you); } .sheet dd { margin: 0; }
 fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; font-weight: 700; }
 .seg { display: flex; gap: 6px; } .seg label { flex: 1; cursor: pointer; } .seg input { position: absolute; opacity: 0; } .seg span { display: block; text-align: center; padding: 9px 4px; border-radius: 14px; background: var(--pitch-2); font-weight: 600; } .seg input:checked + span { background: var(--bone); color: var(--pitch); }
-.sheet .note { font-size: 15px; margin-bottom: 8px; } #c-list { display: grid; gap: 4px; } #c-list button { text-align: left; display: grid; grid-template-columns: 1fr auto; gap: 0 12px; align-items: baseline; padding: 10px 16px; border-radius: 14px; background: var(--pitch-2); } #c-list button:hover:not(:disabled) { background: #35303f; } #c-list span { font-size: 14px; color: #cfc8c6; } #c-list button:disabled { background: none; box-shadow: inset 0 0 0 1.5px var(--pitch-2); cursor: default; } #c-list button:disabled * { color: var(--dim); } #c-list .done strong { color: var(--you); }
+.sheet .note { font-size: 15px; margin-bottom: 8px; } .list { display: grid; gap: 4px; } .list button { text-align: left; display: grid; grid-template-columns: 1fr auto; gap: 0 12px; align-items: baseline; padding: 10px 16px; border-radius: 14px; background: var(--pitch-2); } .list button:hover:not(:disabled) { background: #35303f; } .list span { font-size: 14px; color: #cfc8c6; } #m-list button { grid-template-columns: 1fr; } summary { font-weight: 700; cursor: pointer; padding: 6px 0; } summary:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; } .list button:disabled { background: none; box-shadow: inset 0 0 0 1.5px var(--pitch-2); cursor: default; } .list button:disabled * { color: var(--dim); } #c-list .done strong { color: var(--you); }
 .go { background: var(--you); color: #04211d; font-weight: 700; font-size: 18px; padding: 13px 24px; border-radius: 22px; } .go:hover { background: #8bf0e0; } .quiet { padding: 10px 14px; border-radius: 16px; background: var(--pitch-2); font-weight: 600; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 #paused { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--pitch); padding: 10px 22px; border-radius: 20px; font-weight: 700; font-size: 18px; pointer-events: none; }
@@ -167,7 +167,8 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; font-w
     <label><input type="radio" name="diff" id="d-fractious" value="fractious"><span>Fractious</span></label>
   </div></fieldset>
   <div class="row"><button class="go" id="b-learn">Learn to play</button><button class="quiet" id="b-start">Land on the planet</button><button class="quiet" id="b-resume" hidden>Back to the game</button></div>
-  <fieldset><legend>Campaign: first contact</legend><p class="note">No other mind is here. Then the settlers land, with walls and fire. What you remember carries over between chapters.</p><div id="c-list"></div></fieldset>
+  <fieldset><legend>Campaign: first contact</legend><p class="note">No other mind is here. Then the settlers land, with walls and fire. What you remember carries over between chapters.</p><div id="c-list" class="list"></div></fieldset>
+  <details id="moments"><summary>Start from a later moment</summary><p class="note">Taken from real games on Standard. They do not count toward the campaign.</p><div id="m-list" class="list"></div></details>
   <p style="font-size:14px;color:var(--dim)">Drag or WASD to move, scroll or pinch to zoom, Space to pause, 1 to 5 for organs, E to stoke, X to sever, T for adaptations, M for memories, V for depth, F to find your nucleus. Right-click always pulls.</p>
   <div class="row"><button class="quiet" id="b-tips" aria-pressed="true">Tips are on</button></div>
 </section>
@@ -180,6 +181,7 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; font-w
 <script src="sim.js"></script>
 <script src="town.js"></script>
 <script src="guide.js"></script>
+<script src="stages.js"></script>
 <script src="render.js"></script>
 <script src="ui.js"></script>
 </body>

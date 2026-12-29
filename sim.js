@@ -534,6 +534,10 @@ function flow(S) {
     }
     p.fill = Math.min(1, sum / (n || 1) / 4.5); p.hunger = Math.max(0.04, 1 - p.fill);
   }
+  // this loop is most of the cost of a step, so what it reads per mind is laid out flat first
+  const lanes = minds.map(M => M && { nuc: M.nuc, n: M.pulls.length, f: M.pulls.map(p => p.f), ref: M.pulls.map(p => p.ref), hunger: M.pulls.map(p => p.hunger),
+    a: M.tech.peristalsis ? 1.5 : 1, b: M.surge ? 1.4 : 1, c: 1 + 0.2 * (M.mem.far || 0) });
+  const bld = S.b;
   for (let i = 0; i < N; i++) {
     const k = o[i]; if (!k) continue;
     // settle toward level with own neighbours
@@ -542,17 +546,17 @@ function flow(S) {
       if (j >= 0 && o[j] === k) { const q = (m[i] - m[j]) * T.DIFFUSE * DT; delta[i] -= q; delta[j] += q; }
     }
     if (d[i] > 0) continue;
-    const M = minds[k], np = M.pulls.length;
+    const L = lanes[k], np = L.n;
     let spare = m[i] - T.KEEP;
-    if (S.b[i] >= 0 && S.b[i] === getNucId(M)) spare -= 3;
+    if (bld[i] >= 0 && bld[i] === L.nuc) spare -= 3;
     if (np && spare > 0) {
-      const rate = Math.min(0.8, T.FLOW * DT * flowMul[i] * (M.tech.peristalsis ? 1.5 : 1) * (M.surge ? 1.4 : 1) * (1 + 0.2 * (M.mem.far || 0)));
+      const rate = Math.min(0.8, T.FLOW * DT * flowMul[i] * L.a * L.b * L.c);
       // Tar at the nucleus splits evenly between pulls. Tar already on its way to one commits to it;
       // an even split everywhere would let two pulls cancel out halfway along a limb.
       let all = 0;
-      for (let p = 0; p < np; p++) { const q = Math.max(0.5, M.pulls[p].f[i] / M.pulls[p].ref); all += share[p] = M.pulls[p].hunger / (q * q * q * q); }
+      for (let p = 0; p < np; p++) { const q = Math.max(0.5, L.f[p][i] / L.ref[p]); all += share[p] = L.hunger[p] / (q * q * q * q); }
       for (let p = 0; p < np; p++) {
-        const f = M.pulls[p].f, fi = f[i]; if (fi <= 0 || fi >= INF) continue;
+        const f = L.f[p], fi = f[i]; if (fi <= 0 || fi >= INF) continue;
         let sum = 0;
         for (let e = 0; e < 4; e++) {
           const j = NB4[i * 4 + e]; drop[e] = 0;
@@ -584,7 +588,6 @@ function flow(S) {
     if (o[i]) m[i] = Math.min(14, m[i] + delta[i]);
   }
 }
-const getNucId = M => M.nuc;
 
 function dry(S) {
   const { m, o, ter, minds } = S;
