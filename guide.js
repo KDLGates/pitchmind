@@ -7,7 +7,7 @@
 (function (root) {
 'use strict';
 const Sim = typeof module !== 'undefined' && module.exports ? require('./sim.js') : window.Sim;
-const { W, N, T, LESSON: L, MEMORY, TEMPERS, FACILITIES, HOME, YOUNG } = Sim;
+const { W, N, T, LESSON: L, MEMORY, TEMPERS, FACILITIES, HOME, YOUNG, THROW } = Sim;
 
 const held = (S, [cx, cy], r) => { let n = 0; for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r && S.o[(cy + y) * W + cx + x] === 1) n++; return n; };
 const spot = ([x, y], r, label) => ({ x: x + 0.5, y: y + 0.5, r, label });
@@ -84,6 +84,8 @@ const TIPS = {
   turned: { hold: true, title: (S, e) => `${e.name} has grown up`, text: (S, e) => `It sent you ${e.sent} tar. That has stopped, and now it is your enemy, ${e.n} cells strong. Pull onto its nucleus to take all of it back, or be ready for it.` },
   lived: { title: (S, e) => `${e.name} has learned ${MEMORY[e.id].name}`, text: (S, e) => `Take it back and this is yours for good: ${lower(MEMORY[e.id].does)} Pull your tar onto its nucleus to do that. The longer it lives, the more it learns and the stronger it gets.` },
   quake: { hold: true, title: 'A fissure is opening', text: 'In 7 seconds the ground splits along the orange line and burns away thin and firm tar. Deep tar survives. Pull onto the line to deepen it, or be ready to rejoin what it cuts off.' },
+  throw: { title: 'You can throw tar now', text: `Most of the coral is gone, so deep fronts stop moving. Pick Throw (R) and click another mind’s nucleus: tar lands around it, over any front, and hits harder with a pull on that nucleus. It is cut off from you, so it takes the nucleus or wakes there as a mind of its own. It costs ${THROW.min.toLocaleString('en-US')} mineral, and ${THROW.more} more each time. Others can throw at you too, so keep deep tar around your nucleus.`, when: S => S.t > THROW.from && !S.town },
+  thrown: { hold: true, title: (S, e) => `${e.name} has thrown tar at you`, text: `It lands around your nucleus in ${THROW.air} s, over any front you hold. Pull onto your own nucleus now: where your tar is deep, what lands is swallowed.` },
   weak: { title: 'You have a weak link', text: 'The beads mark tar so narrow that losing it would cut off everything past it. Pull a second path around it, or let the pool there get deep.', when: (S, c) => c.weak.length && S.t > 25 && at(c.weak[0].i) },
   full: { title: 'A pull is full', text: 'Its pool is deep, so it gains you little more. Click new ground and a full pull moves there. If you drop it, that tar levels out through your body.', when: S => { const M = S.minds[1], p = M.pulls.find(p => p.fill > 0.85); return p && M.pulls.length >= Sim.maxPulls(S, 1) && { x: p.x, y: p.y }; } },
   thin: { title: 'You are stretched thin', text: 'Pulls draw tar away from everywhere else. Thin tar is easy to tear and dries out at its edges. Drop a pull, eat more coral, or grow a heart to make more tar.', when: S => { if (S.t < 45) return false; let n = 0; for (let i = 0; i < N; i++) if (S.o[i] === 1 && S.m[i] < T.FIRM) n++; return n > 200 && n > S.minds[1].cells * 0.8; } },

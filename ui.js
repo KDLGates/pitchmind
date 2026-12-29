@@ -1,7 +1,7 @@
 /* Pitchmind interface: input, panels, sound and the main loop. */
 (function () {
 'use strict';
-const { W, H, N, FACILITIES, STOKE, TECH, PAIRS, OTHER, HUSK, MEMORY, YOUNG, HOME, TEMPERS, T } = Sim;
+const { W, H, N, FACILITIES, STOKE, TECH, PAIRS, OTHER, HUSK, MEMORY, YOUNG, HOME, TEMPERS, THROW, T } = Sim;
 const { STEPS, TIPS, TAUGHT } = Guide;
 const { CHAPTERS, KINDS, UNITS } = Town;
 const $ = id => document.getElementById(id);
@@ -112,6 +112,11 @@ function events() {
     else if (e.k === 'husk') { sfx.good(); ring(e.x, e.y, '#b98bff', 8, 2); }
     else if (e.k === 'cold') { sfx.no(); say('You are out of heat, so stoked organs have gone cold. Cover a yellow vent for more.', null, 'sev warn'); }
     else if (e.k === 'quake') { if (S.o[(e.y | 0) * W + (e.x | 0)] !== 1) continue; sfx.quake(); if (!tip('quake', e, at)) say('A fissure is opening under you. Only deep tar will survive on the line.', at, 'sev warn'); }
+    else if (e.k === 'thrown') {
+      if (e.to === 1) { sfx.quake(); if (!tip('thrown', e, at)) say(`${e.name} has thrown tar at your nucleus. It lands in ${THROW.air} s: pull home now.`, at, 'sev warn'); }
+      else { tone(e.by === 1 ? 160 : 110, 0.5, { to: 2.4, v: e.by === 1 ? 0.08 : 0.03 }); say(e.by === 1 ? `Your tar is in the air. It lands on ${S.minds[e.to].name} in ${THROW.air} s.` : `${e.name} has thrown tar at ${S.minds[e.to].name}.`, at); }
+    }
+    else if (e.k === 'landed') { ring(e.x, e.y, Draw.COLORS[e.by], 10, 1.5); tone(70, 0.4, { to: 0.5, type: 'triangle', v: 0.1 }); }
     else if (e.k === 'split') ring(e.x, e.y, '#ff6a2b', 8);
     else if (e.k === 'learned') { sfx.good(); say(`Adapted: ${TECH[e.id].name}. ${TECH[e.id].does}`, null, 'gain'); }
     else if (e.k === 'built') { sfx.place(); ring(e.x, e.y, '#5fe3cf', 4); if (!tip(e.type === 'ganglion' ? 'adapt' : 'stoke', e, at) && e.type === 'ganglion') say('Ganglion grown. You have one more pull.', at); }
@@ -123,7 +128,7 @@ function events() {
 }
 
 /* ---------- panels, built once and then only updated ---------- */
-const TOOLS = [['pull', 'Pull', 'Q'], ['cut', 'Sever', 'X'], null, ...Object.keys(FACILITIES).map((k, i) => [k, FACILITIES[k].name, String(i + 1)]), null, ['adapt', 'Adapt', 'T'], ['kin', 'Memories', 'M']];
+const TOOLS = [['pull', 'Pull', 'Q'], ['cut', 'Sever', 'X'], ['throw', 'Throw', 'R'], null, ...Object.keys(FACILITIES).map((k, i) => [k, FACILITIES[k].name, String(i + 1)]), null, ['adapt', 'Adapt', 'T'], ['kin', 'Memories', 'M']];
 const btn = {};
 for (const t of TOOLS) {
   if (!t) { $('tools').append(document.createElement('hr')); continue; }
@@ -160,9 +165,11 @@ function choose(id) {
 }
 function flashHint(text, calm) { flash = { text, calm, t: performance.now() }; hint(); }
 
+const num = v => Math.floor(v).toLocaleString('en-US');
 const HINTS = {
   pull: () => { const n = Sim.maxPulls(S, 1), P = S.minds[1].pulls, k = Sim.nextMove(S, 1); return k < 0 ? 'Click where you want your tar to flow. It is drawn from the rest of you, and stays until you move or drop the pull.' : `Click new ground to move pull ${P[k].n}${P[k].fill > 0.85 ? ', which is full' : ''}. To move a different one, drag it. To drop one, click it.`; },
   cut: () => `Drag across your own tar to cut a piece loose. While it is young it sends you tar, more the bigger it is. After ${YOUNG} s it turns on you, just as big.`,
+  throw: () => { const err = Sim.canThrow(S, 1); return err || `Click another mind’s nucleus. Up to ${THROW.most} of your tar lands around it in ${THROW.air} s, over anything in the way, cut off from you. Keep a pull on that nucleus and it hits harder. Costs ${num(Sim.throwCost(S, 1))} mineral, and ${THROW.more} more each time.`; },
   kin: () => 'What your lost pieces are learning, and what you have already brought home.',
   adapt: () => 'Lasting changes, grown in pairs: taking one turns the other down.',
 };
@@ -218,9 +225,11 @@ function hud() {
     if (e[1].textContent !== m.name) e[1].textContent = m.name; const p = (m.cells / S.land * 100).toFixed(1) + '%'; if (e[2].textContent !== p) e[2].textContent = p; if (e[3].textContent !== line) e[3].textContent = line; if (e[4].textContent !== extra) e[4].textContent = extra;
     b.onclick = () => { const q = Sim.getB(S, m.nuc); if (q) go(q.x, q.y); }; });
   strip(); const allow = lesson && STEPS[lesson.n];
+  if (btn.throw.b.hidden === (!allow && !V && S.t >= THROW.from - 60)) requestAnimationFrame(measure);
   for (const id in btn) {
-    btn[id].b.hidden = !!allow && !allow.tools.includes(id); btn[id].b.classList.toggle('want', !!allow && allow.want === id && id !== tool);
+    btn[id].b.hidden = (!!allow && !allow.tools.includes(id)) || (id === 'throw' && (!!V || S.t < THROW.from - 60)); // it shows a minute before it can be used btn[id].b.classList.toggle('want', !!allow && allow.want === id && id !== tool);
     btn[id].b.setAttribute('aria-pressed', id === 'adapt' || id === 'kin' ? !$(id).hidden : id === tool);
+    if (id === 'throw' && !btn[id].b.hidden) { const h = `<b>${num(Sim.throwCost(S, 1))}</b>`; if (btn[id].h !== h) btn[id].q.innerHTML = btn[id].h = h; btn[id].b.classList.toggle('poor', !!Sim.canThrow(S, 1)); }
     if (FACILITIES[id]) { const c = Sim.cost(S, 1, id), poor = M.min < c.min || M.heat < c.heat, h = `<b>${c.min}</b>${c.heat ? ` <i>${c.heat}</i>` : ''}`; if (btn[id].h !== h) btn[id].q.innerHTML = btn[id].h = h; btn[id].b.classList.toggle('poor', poor); }
   }
   if (!$('adapt').hidden) {
@@ -288,6 +297,7 @@ function go(x, y, z) { // to the middle of what the panels leave free
 }
 const pullNear = p => S.minds[1].pulls.findIndex(q => Math.hypot(q.x + 0.5 - p.x, q.y + 0.5 - p.y) < Math.max(0.9, 18 / view.cam.z));
 const organNear = p => S.buildings.find(b => b.owner === 1 && !(S.d[b.i] > 0) && Math.hypot(b.x + 0.5 - p.x, b.y + 0.5 - p.y) < Math.max(b.type === 'nucleus' ? 1.4 : 1, 12 / view.cam.z));
+const coreNear = p => { let to = null, bd = Math.max(THROW.r, 26 / view.cam.z); for (const m of S.minds) if (m && m.alive && m.id !== 1) { const b = Sim.getB(S, m.nuc), d = Math.hypot(b.x + 0.5 - p.x, b.y + 0.5 - p.y); if (d < bd) { bd = d; to = m; } } return to; };
 function pullAt(p) {
   const n = pullNear(p);
   if (n >= 0) { Sim.clearPull(S, 1, n); tone(120, 0.12, { to: 1.5 }); }
@@ -304,6 +314,10 @@ function act(p, right) {
   if (mode !== 'play' || S.over) return;
   if (!right && tool === 'pull' && pullNear(p) < 0) { const b = organNear(p); if (b) { ui.sel = ui.sel === b.id ? 0 : b.id; $('adapt').hidden = $('kin').hidden = true; measure(); tone(200, 0.08); return hud(); } if (ui.sel) { ui.sel = 0; return hud(); } }
   if (right || tool === 'pull') return pullAt(p);
+  if (tool === 'throw') {
+    const m = coreNear(p), r = m ? Sim.throwTar(S, 1, m.id) : { err: Sim.canThrow(S, 1) || 'Click the nucleus of another mind. They are ringed in red.' };
+    if (r.err) { sfx.no(); flashHint(r.err); } else tool = 'pull'; aim(); return hud();
+  }
   if (FACILITIES[tool]) {
     const i = Sim.inside(p.x | 0, p.y | 0) ? (p.y | 0) * W + (p.x | 0) : -1, r = Sim.build(S, 1, tool, i);
     if (r.err) { sfx.no(); flashHint(r.err); } else { sfx.place(); if (!keys.has('shift')) tool = 'pull'; }
@@ -311,7 +325,7 @@ function act(p, right) {
   }
 }
 function aim() {
-  ui.ghost = null;
+  ui.ghost = null; const m = mode === 'play' && tool === 'throw' && mouse && coreNear(mouse); ui.aimAt = mode === 'play' && tool === 'throw' ? m ? m.id : -1 : 0;
   if (mode === 'play' && mouse && FACILITIES[tool]) { const x = mouse.x | 0, y = mouse.y | 0, i = Sim.inside(x, y) ? y * W + x : -1; ui.ghost = { type: tool, x, y, r: FACILITIES[tool].r, ok: !Sim.canPlace(S, 1, tool, i) }; }
 }
 function wouldSever(c) { // flood from the nucleus with the cut in place
@@ -358,7 +372,7 @@ over.addEventListener('pointerleave', () => { mouse = null; ui.ghost = ui.next =
 over.addEventListener('wheel', e => { e.preventDefault(); glide = null; view.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0014)); }, { passive: false });
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.toLowerCase(); keys.add(k); if (mode !== 'play') return;
-  if (k === ' ') { e.preventDefault(); if (!e.repeat) card && card.hold ? closeCard() : pause(); } else if (k === 'q') choose('pull'); else if (k === 'escape') { $('adapt').hidden = $('kin').hidden = true; choose('pull'); } else if (k === 'x') choose('cut'); else if (k === 't') choose('adapt'); else if (k === 'm' || k === 'k') choose('kin'); else if (k === 'v') $('b-depth').click();
+  if (k === ' ') { e.preventDefault(); if (!e.repeat) card && card.hold ? closeCard() : pause(); } else if (k === 'q') choose('pull'); else if (k === 'escape') { $('adapt').hidden = $('kin').hidden = true; choose('pull'); } else if (k === 'x') choose('cut'); else if (k === 'r') choose('throw'); else if (k === 't') choose('adapt'); else if (k === 'm' || k === 'k') choose('kin'); else if (k === 'v') $('b-depth').click();
   else if (k === 'e') { const b = mouse && organNear(mouse); if (b) stoke(b.id); else if (ui.sel) stoke(ui.sel); else flashHint('Point at one of your organs, or click it, to stoke it.'); }
   else if (k === 'f') { const p = S.pieces.find(p => p.owner === 1), n = Sim.getB(S, S.minds[1].nuc); p ? go(p.x, p.y) : n && go(n.x, n.y); }
   else if (k >= '1' && k <= '5') choose(Object.keys(FACILITIES)[k - 1]);

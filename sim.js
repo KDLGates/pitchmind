@@ -96,6 +96,8 @@ const MEMORY = {
   ember: { name: 'Ember',     need: 60,  deed: 'loses 60 tar to fire and lives',  does: 'Fire burns you 30% less.', town: true },
   crown: { name: 'Dominion',  need: 1,   deed: 'takes another mind',              does: 'You have one more pull.' },
 };
+// A throw carries tar over whatever is in the way and drops it round another mind's nucleus. It lands cut off from you.
+const THROW = { from: 480, min: 1000, more: 500, air: 7, rest: 60, need: 400, share: 0.25, most: 250, r: 3.6, leave: 0.6 };
 const HOME = { min: 40, heat: 30 }; // paid for each memory brought home
 const ALONE = 2; // adaptations a mind can think of by itself; each memory allows one more
 const YOUNG = 120; // seconds a woken piece leaves its kin alone and goes for their enemies, unless it woke vengeful
@@ -469,6 +471,55 @@ function kill(S, i) {
   if (S.b[i] >= 0) removeBuilding(S, S.b[i]);
 }
 
+/* ---------- throwing ---------- */
+const throwCost = (S, k) => THROW.min + THROW.more * (S.minds[k].threw || 0);
+const byNuc = (S, id) => S.minds.find(M => M && M.alive && M.nuc === id); // a lost player goes on under another number, so throws follow nuclei
+function canThrow(S, k, to) { // without `to`: could it throw at anybody?
+  const M = S.minds[k], E = to && S.minds[to], c = throwCost(S, k), wait = Math.ceil((M.rested || 0) - S.t);
+  if (S.town || S.lesson) return 'There is nobody to throw at here.';
+  if (S.t < THROW.from) return `You can throw from minute ${THROW.from / 60}.`;
+  if ((S.throws || []).some(q => q.from === M.nuc)) return 'A throw is already in the air.';
+  if (wait > 0) return `You can throw again in ${wait} s.`;
+  if (M.min < c) return `Needs ${c.toLocaleString('en-US')} mineral. You have ${Math.floor(M.min).toLocaleString('en-US')}.`;
+  if (M.mass < THROW.need) return `Needs ${THROW.need} tar. You have ${Math.floor(M.mass)}.`;
+  if (to == null) return null;
+  if (!E || !E.alive || to === k) return 'Pick the nucleus of another mind.';
+  if ((k === 1 && E.close) || (to === 1 && M.close)) return `${E.name} is still on your side. Wait until it turns.`;
+  return null;
+}
+function throwTar(S, k, to) {
+  const err = canThrow(S, k, to); if (err) return { err };
+  const M = S.minds[k], b = getB(S, S.minds[to].nuc), cost = throwCost(S, k); M.min -= cost; M.threw = (M.threw || 0) + 1; M.rested = S.t + THROW.air + THROW.rest;
+  (S.throws = S.throws || []).push({ from: M.nuc, at: b.id, x: b.x, y: b.y, in: THROW.air, cost });
+  S.ev.push({ k: 'thrown', by: k, name: M.name, to, x: b.x, y: b.y }); return { ok: true };
+}
+function throwsStep(S) {
+  if (S.town || S.lesson || S.t < THROW.from) return;
+  for (let n = (S.throws || []).length - 1; n >= 0; n--) {
+    const q = S.throws[n], M = byNuc(S, q.from), E = byNuc(S, q.at); q.in -= DT;
+    if (M && !E) { M.min += q.cost; M.threw--; } // whoever it was meant for is gone, so it costs nothing
+    if (!M || !E) { S.throws.splice(n, 1); continue; }
+    if (S.tick % 10 === 0 && E.ai) { E.pulls = []; setPull(S, E.id, q.x, q.y); E.think = Math.max(E.think, 1.1); } // it pulls home
+    if (q.in <= 0) { S.throws.splice(n, 1); land(S, M, E, q); }
+  }
+  if (S.tick % 10 === 0) for (const M of S.minds) if (M && M.alive && M.ai && M.cells > 60 && !canThrow(S, M.id)) {
+    let to = null; for (const E of S.minds) if (E && E.alive && E !== M && !canThrow(S, M.id, E.id) && !atPeace(S, M, E) && (!to || E.mass > to.mass)) to = E;
+    if (to) throwTar(S, M.id, to.id); // at the largest mind it is not at peace with
+  }
+}
+function land(S, M, E, q) {
+  const from = []; let spare = 0, got = 0; for (let i = 0; i < N; i++) if (S.o[i] === M.id && !(S.d[i] > 0) && S.m[i] > THROW.leave) { from.push(i); spare += S.m[i] - THROW.leave; }
+  const f = Math.min(1, Math.min(THROW.most, M.mass * THROW.share) / (spare || 1)); for (const i of from) { const a = (S.m[i] - THROW.leave) * f; S.m[i] -= a; got += a; }
+  const on = []; for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) { const i = (q.y + y) * W + q.x + x; if (Math.hypot(x, y) < THROW.r && inside(q.x + x, q.y + y) && S.ter[i] !== ROCK && S.b[i] < 0) on.push(i); }
+  const each = got / (on.length || 1);
+  for (const i of on) { // it takes the ground where it is deeper than what is there
+    if (S.o[i] === M.id) S.m[i] = Math.min(14, S.m[i] + each);
+    else if (S.o[i] && S.m[i] >= each + T.MIN) S.m[i] -= each;
+    else { S.m[i] = Math.max(T.MIN * 1.5, S.o[i] ? each - S.m[i] : each); S.o[i] = M.id; S.d[i] = 0; }
+  }
+  S.ev.push({ k: 'landed', by: M.id, to: E.id, name: M.name, x: q.x, y: q.y });
+}
+
 /* ---------- facility auras ---------- */
 const eatMul = new Float32Array(N), flowMul = new Float32Array(N), defMul = new Float32Array(N);
 function aura(S) {
@@ -498,7 +549,7 @@ function step(S) {
   S.t += DT; S.tick++;
   if (S.tick % 5 === 0) aura(S);
   for (const M of S.minds) if (M) M.gain = { mass: 0, min: 0, heat: 0 };
-  feed(S); eat(S); flow(S); dry(S); fight(S); fauna(S); if (S.town) town.step(S); if (S.over) return; quakes(S); facilities(S); connect(S);
+  feed(S); eat(S); flow(S); dry(S); fight(S); fauna(S); if (S.town) town.step(S); if (S.over) return; quakes(S); throwsStep(S); facilities(S); connect(S);
   for (const M of S.minds) if (M && M.alive) {
     for (const r of ['mass', 'min', 'heat']) M.rate[r] += (M.gain[r] / DT - M.rate[r]) * 0.04;
     if (M.ai) { M.think -= DT; if (M.think <= 0) { M.think = 2.5 + rnd(S); think(S, M.id); } }
@@ -1122,6 +1173,6 @@ const residue = {
   put(r) { scent = r.scent && r.scent.slice(); eatMul.set(r.eat); flowMul.set(r.flow); defMul.set(r.def); },
 };
 const inner = { residue, rnd, pick, distField, kill, did, defMul, NB4, NB8, perish, repath, clearMind, setTown(t) { town = t; } }; // for town.js
-Object.assign(root, { inner, W, H, N, DT, INF, GROUND, ROCK, BRINE, VENT, LODE, T, DIFF, FACILITIES, STOKE, TECH, PAIRS, OTHER, HUSK, MEMORY, LESSON, YOUNG, HOME, TEMPERS, X, Y, inside, line,
-  newGame, newLesson, regrow, letGo, learning, sends, lessons, level, step, setPull, movePull, clearPull, nextMove, route, maxPulls, stoke, dissolve, refund, useHusk, heir, thoughts, temperOf, atPeace, cost, canPlace, build, canResearch, research, cut, addQuake, weakLinks, count, getB, save, load });
+Object.assign(root, { inner, W, H, N, DT, INF, GROUND, ROCK, BRINE, VENT, LODE, T, DIFF, FACILITIES, STOKE, TECH, PAIRS, OTHER, HUSK, MEMORY, LESSON, YOUNG, HOME, TEMPERS, THROW, X, Y, inside, line,
+  newGame, newLesson, regrow, letGo, learning, sends, lessons, level, step, setPull, movePull, clearPull, nextMove, route, maxPulls, stoke, dissolve, refund, useHusk, heir, thoughts, temperOf, atPeace, cost, canPlace, build, canResearch, research, cut, throwCost, canThrow, throwTar, addQuake, weakLinks, count, getB, save, load });
 })(typeof module !== 'undefined' && module.exports ? module.exports : (window.Sim = {}));

@@ -354,6 +354,17 @@ class View {
       c.lineWidth = 2.5; c.strokeStyle = '#ff6a2b'; c.setLineDash([9, 7]); c.lineDashOffset = -t * 30; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(e.x, e.y); c.stroke(); c.setLineDash([]);
       label(c, P(q.x + 0.5, q.y + 0.5), `Fissure in ${Math.ceil(q.in)}`, '#ff6a2b', '#1a0d08'); }
 
+    for (const q of S.throws || []) { // tar in the air, and the ground it will come down on
+      const k = (S.minds.find(m => m && m.alive && m.nuc === q.from) || { id: 0 }).id, b = Sim.getB(S, q.from), e = P(q.x + 0.5, q.y + 0.5), r = Sim.THROW.r * z, on = 0.5 + 0.5 * Math.sin(t * (6 + (Sim.THROW.air - q.in) * 2)); if (!b) continue;
+      const s = P(b.x + 0.5, b.y + 0.5), u = 1 - q.in / Sim.THROW.air, up = Math.hypot(e.x - s.x, e.y - s.y) * 0.3, col = COLORS[k] || '#ff4a64', arc = v => ({ x: s.x + (e.x - s.x) * v, y: s.y + (e.y - s.y) * v - up * 4 * v * (1 - v) });
+      c.fillStyle = `rgba(255,74,100,${0.1 + 0.18 * on})`; c.beginPath(); c.arc(e.x, e.y, r, 0, 7); c.fill();
+      c.strokeStyle = '#0d0b12'; c.lineWidth = 6; c.beginPath(); c.arc(e.x, e.y, r, 0, 7); c.stroke(); c.strokeStyle = '#ff4a64'; c.lineWidth = 3; c.setLineDash([9, 6]); c.lineDashOffset = -t * 30; c.beginPath(); c.arc(e.x, e.y, r, 0, 7); c.stroke(); c.setLineDash([]);
+      c.strokeStyle = col; c.globalAlpha = 0.6; c.lineWidth = 2; c.setLineDash([4, 9]); c.beginPath(); for (let v = 0; v <= 1.001; v += 0.05) { const a = arc(v); v ? c.lineTo(a.x, a.y) : c.moveTo(a.x, a.y); } c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+      const a = arc(u); c.fillStyle = '#0d0b12'; c.beginPath(); c.arc(a.x, a.y, Math.max(8, z * 0.9), 0, 7); c.fill(); c.strokeStyle = col; c.lineWidth = 2.5; c.stroke();
+      label(c, { x: e.x, y: e.y - r - 16 }, `Tar lands in ${Math.ceil(q.in)}`, '#ff4a64', '#1a0508'); }
+    if (ui.aimAt) for (const m of S.minds) { // the nuclei a throw could go to
+      const b = m && m.alive && m.id !== 1 && Sim.getB(S, m.nuc); if (!b) continue; const p = P(b.x + 0.5, b.y + 0.5), on = ui.aimAt === m.id; c.strokeStyle = on ? '#f3ead6' : '#ff4a64'; c.lineWidth = on ? 4 : 2; c.setLineDash([7, 5]); c.beginPath(); c.arc(p.x, p.y, Math.max(16, Sim.THROW.r * z), 0, 7); c.stroke(); c.setLineDash([]); }
+
     if (ui.pulls !== false) {
       const M = S.minds[1], next = ui.next ? ui.next.n : -1;
       // the way tar is taking to each pull
@@ -438,6 +449,8 @@ function glyph(c, type, r, t, col) {
     ring(r * 0.3, true);
   } else if (type === 'pull') {
     ring(r * 0.85); c.globalAlpha *= 0.6; ring(r * 0.52); c.globalAlpha /= 0.6; ring(r * 0.2, true);
+  } else if (type === 'throw') {
+    c.beginPath(); c.arc(-r * 0.15, r * 0.75, r * 1.05, Math.PI * 1.12, Math.PI * 1.88); c.stroke(); c.fillStyle = col; c.beginPath(); c.arc(r * 0.1, -r * 0.4, r * 0.32, 0, 7); c.fill(); c.beginPath(); c.arc(r * 0.78, r * 0.62, r * 0.2, 0, 7); c.stroke();
   } else if (type === 'cut') {
     c.lineWidth = r * 0.34; c.strokeStyle = bone; c.beginPath(); c.moveTo(-r * 0.9, r * 0.3); c.lineTo(-r * 0.22, r * 0.08); c.moveTo(r * 0.22, -r * 0.08); c.lineTo(r * 0.9, -r * 0.3); c.stroke();
     c.lineWidth = r * 0.15; c.strokeStyle = '#ff4a64'; c.beginPath(); c.moveTo(-r * 0.3, -r * 0.8); c.lineTo(r * 0.3, r * 0.8); c.stroke();
