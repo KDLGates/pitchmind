@@ -16,7 +16,7 @@ uniform sampler2D uField, uTerr;
 uniform vec2 uCam, uRes; uniform float uScale, uTime, uDepth; uniform vec3 uCol[9];
 out vec4 outc;
 const ivec2 MAP = ivec2(${W},${H});
-const float TH = .34;
+const float TH = .34, FIRM = ${Sim.T.FIRM.toFixed(2)}, DEEP = ${Sim.T.DEEP.toFixed(2)};
 
 float hash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
 vec2 hash2(vec2 p){ return vec2(hash(p), hash(p+17.17)); }
@@ -120,10 +120,10 @@ void main(){
   }
   int own=0; float hi=0., lo=0.; for(int i=1;i<9;i++){ if(by[i]>hi){lo=hi;hi=by[i];own=i;} else if(by[i]>lo) lo=by[i]; }
   float edge=smoothstep(TH-.015,TH+.015,d);
-  // depth in mass units; bands sit at 2, 4, 6, 8 and 10
-  float mm=depth*14., fw=fwidth(mm)+1e-4, band=floor(mm*.5), near2=abs(mm-2.*floor(mm*.5+.5));
-  float iso=(1.-smoothstep(fw*.6,fw*1.7,near2))*step(1.,mm)*(1.-smoothstep(.25,.9,fw));
-  float thin=1.-smoothstep(.5,2.6,mm);
+  // three depths: thin, firm and deep, with one line where each begins
+  float mm=depth*14., fw=fwidth(mm)+1e-4, deep=smoothstep(DEEP-.25,DEEP+.25,mm);
+  float iso=(1.-smoothstep(fw*.6,fw*1.8,abs(mm-DEEP)))*(1.-smoothstep(.5,1.6,fw));
+  float thin=1.-smoothstep(FIRM-.6,FIRM+.3,mm);
   vec3 col=vec3(0);
   if(edge<1.||thin>0.){
     col=ground(p);
@@ -144,10 +144,10 @@ void main(){
     tc+=sheen*fr*.42;
     tc+=vec3(1.,.99,.95)*pow(max(dot(n,normalize(vec3(-.45,-.62,.72))),0.),90.)*.95;
     tc*=.82+.5*min(depth*1.6,.6);
-    // shallow tar is a brown film you can see the ground through; every band deeper is ringed and darker
-    tc=mix(tc,col*vec3(.40,.30,.24)+tc*.35,thin*.72);
-    tc*=1.08-.07*min(band,5.); tc=mix(tc,oc,iso*(.30+.09*min(band,5.)));
-    if(uDepth>0.){ float k=clamp(band/5.,0.,1.); vec3 dv=mix(mix(oc,vec3(1.,.98,.93),.62),mix(oc*.42,vec3(.05,.03,.09),.45),pow(k,.8)); dv=mix(dv,vec3(1.),iso*.55); tc=mix(tc,dv+(tc-.1)*.10,uDepth*.94); }
+    // thin tar is a brown film you can see the ground through, firm tar is black, deep tar glows from inside
+    tc=mix(tc,col*vec3(.46,.35,.28)+tc*.30,thin*.80);
+    tc+=oc*deep*(.17+.05*sin(uTime*1.6+n0*9.)); tc=mix(tc,oc,iso*.75);
+    if(uDepth>0.){ float solid=1.-smoothstep(FIRM-.12,FIRM+.12,mm); vec3 dv=mix(mix(oc*.42,vec3(.05,.06,.09),.35),vec3(.90,.84,.74),solid); dv=mix(dv,mix(oc,vec3(1.),.12),deep); tc=mix(tc,dv+(tc-.1)*.10,uDepth*.94); }
     float rim=smoothstep(TH+.10,TH+.02,d); tc=mix(tc,oc,rim*.75);
     if(lo>.02){ float se=smoothstep(.16,.0,(hi-lo)/max(d,.01)); tc=mix(tc,vec3(1.,.93,.80),se*(.65+.35*sin(uTime*9.+n0*20.))); }
     if(drift>.01){ float gy=dot(tc,vec3(.33)); float st=smoothstep(.35,.65,fract((p.x+p.y)*.7-uTime*.5));
@@ -161,7 +161,7 @@ class View {
   constructor(base, over) {
     this.base = base; this.over = over; this.c = over.getContext('2d');
     this.cam = { x: W / 2, y: H / 2, z: 12 }; this.q = 1; this.slow = 0;
-    this.rm = new Float32Array(N); this.ro = new Uint8Array(N);
+    this.rm = new Float32Array(N); this.ro = new Uint8Array(N); this.motes = [];
     this.fieldPx = new Uint8Array(N * 4); this.terrPx = new Uint8Array(N * 4);
     const gl = /[?&]flat\b/.test(location.search) ? null : base.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
     if (gl) try { this.initGL(gl); } catch (e) { console.warn('Drawing flat instead:', e.message); this.base = null; }
@@ -219,7 +219,67 @@ class View {
       this.dv = (this.dv || 0) + ((ui.depth ? 1 : 0) - (this.dv || 0)) * k; gl.uniform1f(u.uDepth, this.dv < 0.01 ? 0 : this.dv);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     } else this.drawFlat(S, ui.depth);
-    this.drawOver(S, ui, now / 1000);
+    this.drawOver(S, ui, now / 1000, ui.still ? 0 : Math.min(0.05, (ms || 16) / 1000));
+  }
+
+  // Specks carried along by your tar: each follows the pull it is being drawn to, so you can see what goes where.
+  drawMotes(S, ui, dt) {
+    const c = this.c, M = S.minds[1], P = M.pulls, a = this.toMap(0, 0), b = this.toMap(this.w, this.h), live = P.filter(p => p.fill <= 0.85);
+    const mine = i => S.o[i] === 1 && !(S.d[i] > 0);
+    if (dt && ui.pulls !== false) for (let g = 0; g < 14 && this.motes.length < 170; g++) {
+      const x = Math.max(0, a.x) + Math.random() * (Math.min(W, b.x) - Math.max(0, a.x)), y = Math.max(0, a.y) + Math.random() * (Math.min(H, b.y) - Math.max(0, a.y)), i = (y | 0) * W + (x | 0);
+      if (!mine(i)) continue;
+      if (S.m[i] > Sim.T.DEEP && Math.random() < 0.5) { // spilling outward by itself
+        for (let e = 0, k = Math.random() * 4 | 0; e < 4; e++, k = (k + 1) % 4) { const dx = [1, -1, 0, 0][k], dy = [0, 0, 1, -1][k], j = i + dx + dy * W; if (S.ter[j] !== ROCK && !S.o[j]) { this.motes.push({ x, y, dx, dy, t: 0, h: [] }); break; } }
+        continue;
+      }
+      if (!live.length || S.m[i] < 1.15) continue;
+      let all = 0; const w = live.map(p => { const q = Math.max(0.5, p.f[i] / p.ref), v = (p.hunger || 1) / (q * q * q * q); all += v; return v; });
+      let k = 0, u = Math.random() * all; while (k < w.length - 1 && (u -= w[k]) > 0) k++;
+      if (live[k].f[i] > 1.5 && live[k].f[i] < Sim.INF) this.motes.push({ x, y, p: live[k], t: 0, h: [] });
+    }
+    c.strokeStyle = COLORS[1]; c.lineWidth = Math.max(1.5, this.cam.z * 0.12);
+    this.motes = this.motes.filter(m => {
+      m.t += dt; const i = (m.y | 0) * W + (m.x | 0); let dx = m.dx, dy = m.dy;
+      if (m.p) { if (!P.includes(m.p) || !mine(i) || m.p.f[i] < 1) return false; let e = -1, best = m.p.f[i];
+        for (let y = -1; y < 2; y++) for (let x = -1; x < 2; x++) { const j = i + y * W + x; if (m.p.f[j] < best) { best = m.p.f[j]; e = j; } } if (e < 0) return false;
+        const l = Math.hypot(e % W + 0.5 - m.x, (e / W | 0) + 0.5 - m.y) || 1; dx = (e % W + 0.5 - m.x) / l; dy = ((e / W | 0) + 0.5 - m.y) / l; m.vx = (m.vx || dx) * 0.85 + dx * 0.15; m.vy = (m.vy || dy) * 0.85 + dy * 0.15; dx = m.vx; dy = m.vy; }
+      const v = m.p ? 7 : 2; m.x += dx * v * dt; m.y += dy * v * dt; if (dt) { m.h.push(m.x, m.y); if (m.h.length > 18) m.h.splice(0, 2); }
+      if (m.x < 1 || m.y < 1 || m.x > W - 2 || m.y > H - 2) return false;
+      if (m.h.length > 3) { const fade = Math.sin(Math.min(1, m.t / 1.3) * 3.14), n = m.h.length, q = [];
+        for (let k = 0; k < n; k += 2) q.push(this.toPx(m.h[k], m.h[k + 1]));
+        for (const from of [0, q.length * 0.5 | 0]) { c.globalAlpha = fade * (from ? 0.7 : 0.28); c.beginPath(); for (let k = from; k < q.length; k++) c.lineTo(q[k].x, q[k].y); c.stroke(); } // a bright head and a faint tail
+        const e = q[q.length - 1]; c.globalAlpha = fade; c.fillStyle = '#d9fff8'; c.beginPath(); c.arc(e.x, e.y, Math.max(1.6, this.cam.z * 0.12), 0, 7); c.fill(); }
+      return m.t < 1.3;
+    });
+    c.globalAlpha = 1;
+  }
+
+  drawTown(S, t, P, seen) {
+    const c = this.c, z = this.cam.z, V = S.town, K = window.Town.KINDS, box = (x, y, w, h, r, col) => { c.fillStyle = col; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
+    // the palisade: sharpened trunks, worn down as tar eats them
+    for (let i = 0; i < N; i++) { const k = S.wid[i]; if (k !== 1 && k !== 2) continue; const p = P(i % W, i / W | 0); if (!seen(p)) continue; const left = Math.min(1, S.wall[i] / (k === 2 ? 11 : 16));
+      c.fillStyle = 'rgba(14,12,19,.45)'; c.fillRect(p.x, p.y + z * 0.35, z, z * 0.75);
+      for (let n = 0; n < 2; n++) { const x = p.x + z * (0.04 + n * 0.5), h = z * (0.45 + 0.6 * left), y = p.y + z * 0.98 - h; c.fillStyle = k === 2 ? '#7a5232' : n ? '#b5794a' : '#c98d5b'; c.beginPath(); c.moveTo(x, y + z * 0.22); c.lineTo(x + z * 0.22, y); c.lineTo(x + z * 0.44, y + z * 0.22); c.lineTo(x + z * 0.44, y + h); c.lineTo(x, y + h); c.fill(); }
+      if (k === 2) { c.fillStyle = '#ffc21f'; c.fillRect(p.x, p.y + z * 0.55, z, Math.max(1.5, z * 0.13)); } }
+    const names = [];
+    for (const q of V.all.slice().sort((a, b) => a.y + a.h - b.y - b.h)) { if (!q.left) continue; const p = P(q.x, q.y); if (!seen(p, 120)) continue; const w = q.w * z, h = q.h * z; let hp = 0; for (let b = 0; b < q.h; b++) for (let a = 0; a < q.w; a++) hp += S.wall[(q.y + b) * W + q.x + a]; hp /= q.w * q.h * K[q.kind].hp;
+      if (q.kind !== 'mast' && q.kind !== 'tower') box(p.x + z * 0.2, p.y + z * 0.25, w, h, z * 0.15, 'rgba(14,12,19,.4)'); const lamp = 0.75 + 0.25 * Math.sin(t * 3 + q.x * 7);
+      if (q.kind === 'house' || q.kind === 'hall') { const roof = q.kind === 'hall' ? ['#3f5f8f', '#2f4870'] : ['#d9633f', '#b2472a'];
+        box(p.x + z * 0.06, p.y + h * 0.45, w - z * 0.12, h * 0.53, z * 0.08, '#efe3cb'); c.fillStyle = roof[0]; c.beginPath(); c.moveTo(p.x - z * 0.08, p.y + h * 0.58); c.lineTo(p.x + w * 0.2, p.y); c.lineTo(p.x + w * 0.8, p.y); c.lineTo(p.x + w + z * 0.08, p.y + h * 0.58); c.fill(); c.fillStyle = roof[1]; c.fillRect(p.x - z * 0.08, p.y + h * 0.52, w + z * 0.16, h * 0.08);
+        c.fillStyle = `rgba(255,194,31,${lamp})`; for (const u of q.kind === 'hall' ? [0.18, 0.45, 0.72] : [0.22, 0.6]) c.fillRect(p.x + w * u, p.y + h * 0.7, z * 0.28, z * 0.28);
+        if (q.kind === 'hall') { box(p.x + w * 0.4, p.y - z * 0.7, w * 0.2, z * 1.1, z * 0.06, '#efe3cb'); c.fillStyle = '#3f5f8f'; c.beginPath(); c.moveTo(p.x + w * 0.36, p.y - z * 0.6); c.lineTo(p.x + w * 0.5, p.y - z * 1.3); c.lineTo(p.x + w * 0.64, p.y - z * 0.6); c.fill(); }
+      } else if (q.kind === 'foundry') { box(p.x, p.y + h * 0.2, w, h * 0.75, z * 0.1, '#6f7480'); for (const u of [0.25, 0.72]) { c.fillStyle = '#c9ced6'; c.beginPath(); c.arc(p.x + w * u, p.y + h * 0.45, z * 0.62, 0, 7); c.fill(); c.strokeStyle = '#ff8a3d'; c.lineWidth = Math.max(1.5, z * 0.14); c.beginPath(); c.arc(p.x + w * u, p.y + h * 0.45, z * 0.36, 0, 7); c.stroke(); }
+      } else if (q.kind === 'mast') { c.strokeStyle = '#3b3f49'; c.lineWidth = Math.max(1.5, z * 0.14); const x = p.x + w / 2, y = p.y + h; box(p.x + z * 0.2, y - z * 0.5, w - z * 0.4, z * 0.5, 2, '#6f7480'); c.beginPath(); c.moveTo(p.x + z * 0.3, y - z * 0.3); c.lineTo(x, y - z * 4.4); c.lineTo(p.x + w - z * 0.3, y - z * 0.3); for (let k = 1; k < 5; k++) { const e = (1 - k / 5) * w * 0.36; c.moveTo(x - e, y - z * 0.85 * k); c.lineTo(x + e, y - z * 0.85 * k); } c.stroke();
+        c.fillStyle = Math.sin(t * 4) > 0 ? '#ff4a64' : '#7a2433'; c.beginPath(); c.arc(x, y - z * 4.5, z * 0.24, 0, 7); c.fill();
+      } else { const x = p.x + w / 2, y = p.y + h; c.strokeStyle = '#7a5232'; c.lineWidth = Math.max(2, z * 0.18); c.beginPath(); c.moveTo(x - z * 0.55, y); c.lineTo(x - z * 0.35, y - z * 1.5); c.moveTo(x + z * 0.55, y); c.lineTo(x + z * 0.35, y - z * 1.5); c.stroke(); box(x - z * 0.7, y - z * 1.9, z * 1.4, z * 0.6, z * 0.08, '#b5794a'); blaze(c, x, y - z * 1.8, z * 0.75, t + q.x); }
+      if (hp < 0.98) { const x = p.x + w / 2 - z * 0.9, y = p.y + h + z * 0.3; box(x, y, z * 1.8, Math.max(3, z * 0.22), 2, '#0d0b12'); box(x, y, z * 1.8 * hp, Math.max(3, z * 0.22), 2, '#f3ead6'); }
+      if (q.goal) names.push([{ x: p.x + w / 2, y: p.y - z * (q.kind === 'mast' ? 3.8 : 2.1) }, K[q.kind].name]); }
+    for (let i = 0; i < N; i++) if (S.fire[i] > 0 && S.o[i]) { const p = P(i % W + 0.5, (i / W | 0) + 0.7); if (seen(p)) blaze(c, p.x, p.y, z * (0.55 + 0.2 * Math.min(4, S.fire[i])), t + i * 1.7); }
+    for (const u of V.units) { const p = P(u.x, u.y); if (seen(p)) person(c, p.x, p.y, Math.max(4, z * 0.42), u, t); }
+    for (const f of V.flames) { const p = P(f.x0, f.y0), q = P(f.x1, f.y1), k = 1 - f.t / 0.35; for (let n = 0; n < 6; n++) { const u = Math.min(1, k * 0.8 + n * 0.12), g = f.kind === 'bolt' ? 0.22 : 0.15 + u * 0.45; c.globalAlpha = 0.85 * (1 - k * 0.6); c.fillStyle = n % 2 ? '#ffc21f' : '#ff6a2b'; c.beginPath(); c.arc(p.x + (q.x - p.x) * u, p.y + (q.y - p.y) * u, z * g, 0, 7); c.fill(); } c.globalAlpha = 1; }
+    for (const b of V.bombs) { const u = 1 - b.t / 1.1, x = b.x0 + (b.x1 - b.x0) * u, y = b.y0 + (b.y1 - b.y0) * u, g = P(x, y), e = P(b.x1, b.y1); c.strokeStyle = '#ff6a2b'; c.lineWidth = 2; c.beginPath(); c.arc(e.x, e.y, z * 1.5, 0, 7); c.stroke(); c.fillStyle = 'rgba(14,12,19,.5)'; c.beginPath(); c.ellipse(g.x, g.y, z * 0.35, z * 0.2, 0, 0, 7); c.fill(); blaze(c, g.x, g.y - Math.sin(u * 3.14) * z * 4, z * 0.8, t); }
+    for (const [p, name] of names) label(c, p, name, '#f3ead6', '#0d0b12');
   }
 
   drawFlat(S, depth) { // for browsers without WebGL2
@@ -233,10 +293,10 @@ class View {
       if (S.org[i] > 0.2) dot(i, 0.2 + S.org[i] * 0.02, '#ee7a66'); if (S.ore[i] > 0.2) dot(i, 0.36, '#3a62e0'); if (S.ter[i] === LODE) dot(i, 0.5, '#9cc4ff'); if (S.ter[i] === VENT) dot(i, 0.36, '#ffb52e');
     }
     for (let i = 0; i < N; i++) if (this.rm[i] > 0.1) dot(i, 0.78, COLORS[this.ro[i]]);
-    for (let i = 0; i < N; i++) if (this.rm[i] > 0.1) dot(i, 0.66, S.d[i] > 0 ? '#4b454f' : ['#5a4a42', '#3a302f', '#241e24', '#17131c', '#0c0a11', '#050408'][depth ? 5 - Math.min(5, this.rm[i] / 2 | 0) : Math.min(5, this.rm[i] / 2 | 0)]);
+    for (let i = 0; i < N; i++) if (this.rm[i] > 0.1) dot(i, 0.66, S.d[i] > 0 ? '#4b454f' : (depth ? ['#e6d6bd', '#1f4a4a', '#5fe3cf'] : ['#6a574c', '#17131c', '#1d4641'])[Sim.level(this.rm[i])]);
   }
 
-  drawOver(S, ui, t) {
+  drawOver(S, ui, t, dt) {
     const c = this.c, z = this.cam.z;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.clearRect(0, 0, this.w, this.h);
     c.lineCap = c.lineJoin = 'round';
@@ -253,9 +313,10 @@ class View {
     // depth numbers, one in every third cell, while the depth view is on
     if (ui.depth && z >= 11) for (let y = Math.max(1, a.y | 0); y <= Math.min(H - 1, b.y | 0); y++) for (let x = Math.max(1, a.x | 0); x <= Math.min(W - 1, b.x | 0); x++) {
       const i = y * W + x; if (x % 3 !== 1 || y % 3 !== 1 || !S.o[i] || S.b[i] >= 0) continue; const p = P(x + 0.5, y + 0.5), n = Math.round(this.rm[i]);
-      text(c, n, p.x, p.y, Math.min(17, Math.max(11, z * 0.75)), n < 4 ? '#0e0c13' : '#fff');
+      text(c, n, p.x, p.y, Math.min(17, Math.max(11, z * 0.75)), S.o[i] === 1 && Sim.level(this.rm[i]) === 1 ? '#fff' : '#0e0c13');
     }
 
+    this.drawMotes(S, ui, dt);
     for (const h of S.husks) { const p = P(h.x + 0.5, h.y + 0.5); if (!seen(p)) continue; c.save(); c.translate(p.x, p.y); c.globalAlpha = h.by ? 0.35 : 1; glyph(c, 'husk', Math.max(9, z * 1.7), t, h.by ? '#a9a3ab' : '#b98bff'); c.restore(); }
 
     for (const n of S.nests) { const p = P(n.x + 0.5, n.y + 0.5); if (!seen(p)) continue; // burrow
@@ -281,6 +342,7 @@ class View {
       if (b.type === 'nucleus' && b.hp < 59) { c.strokeStyle = '#ff4a64'; c.lineWidth = 3; c.beginPath(); c.arc(0, 0, r * 1.45, -1.57, -1.57 + 6.283 * b.hp / 60); c.stroke(); }
       c.restore(); }
 
+    if (S.town) this.drawTown(S, t, P, seen);
     for (const f of S.fauna) { const p = P(f.x, f.y); if (seen(p)) shear(c, p.x, p.y, Math.max(5, z * 0.75), f, t); }
 
     for (const s of S.shots) { const p = P(s.x0, s.y0), q = P(s.x1, s.y1), k = 1 - s.t / 0.3; c.strokeStyle = COLORS[s.k]; c.globalAlpha = 1 - k * 0.7; c.lineWidth = Math.max(2, z * 0.18);
@@ -297,7 +359,9 @@ class View {
       // the way tar is taking to each pull
       c.strokeStyle = COLORS[1];
       for (const pl of M.pulls) { const r = ui.routes && ui.routes.get(pl.n); if (!r || r.length < 3 || r.x !== pl.x || r.y !== pl.y) continue;
-        const pts = r.filter((_, i) => i % 3 === 0 || i === r.length - 1).map(i => P(i % W + 0.5, (i / W | 0) + 0.5)), path = () => { c.beginPath(); c.moveTo(pts[0].x, pts[0].y); for (let k = 1; k < pts.length - 1; k++) c.quadraticCurveTo(pts[k].x, pts[k].y, (pts[k].x + pts[k + 1].x) / 2, (pts[k].y + pts[k + 1].y) / 2); c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y); c.stroke(); };
+        let from = 0; for (let k = 0; k < r.length; k++) if (S.o[r[k]] === 1) from = k; // your tar covers it this far; the specks show the rest
+        const ahead = r.slice(from); if (ahead.length < 3) continue;
+        const pts = ahead.filter((_, i) => i % 3 === 0 || i === ahead.length - 1).map(i => P(i % W + 0.5, (i / W | 0) + 0.5)), path = () => { c.beginPath(); c.moveTo(pts[0].x, pts[0].y); for (let k = 1; k < pts.length - 1; k++) c.quadraticCurveTo(pts[k].x, pts[k].y, (pts[k].x + pts[k + 1].x) / 2, (pts[k].y + pts[k + 1].y) / 2); c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y); c.stroke(); };
         const full = pl.fill > 0.85; c.globalAlpha = 0.4; c.strokeStyle = '#0d0b12'; c.lineWidth = 5; path();
         c.globalAlpha = full ? 0.35 : 0.95; c.strokeStyle = COLORS[1]; c.lineWidth = 2.5; c.setLineDash([3, 11]); c.lineDashOffset = -t * (full ? 0 : 42); path(); c.setLineDash([]); }
       c.globalAlpha = 1;
@@ -308,6 +372,7 @@ class View {
         c.lineWidth = 4; c.strokeStyle = '#3b3644'; c.beginPath(); c.arc(p.x, p.y, 13, 0, 7); c.stroke(); // how full its pool is
         c.strokeStyle = foe ? '#ff4a64' : COLORS[1]; c.beginPath(); c.arc(p.x, p.y, 13, -1.57, -1.57 + 6.283 * Math.min(1, pl.fill / 0.85)); c.stroke();
         text(c, pl.n, p.x, p.y + 1, 14, '#fff');
+        if (full && !drag) label(c, { x: p.x, y: p.y + 29 }, foe ? 'Fighting' : 'Full', '#0d0b12', '#f3ead6');
         if (n === next || (ui.hoverPull === n && !drag)) { c.strokeStyle = '#f3ead6'; c.lineWidth = 2; c.setLineDash([4, 4]); c.beginPath(); c.arc(p.x, p.y, 21, 0, 7); c.stroke(); c.setLineDash([]); }
       });
     }
@@ -318,7 +383,9 @@ class View {
       c.fillStyle = '#0d0b12'; c.beginPath(); c.arc(p.x, p.y, 19, 0, 7); c.fill(); text(c, Math.max(0, Math.ceil(q.left)), p.x, p.y + 1, 18, '#fff'); }
 
     // names over rival nuclei
-    for (const M of S.minds) if (M && M.alive && M.id > 1) { const n = Sim.getB(S, M.nuc); if (!n) continue; const p = P(n.x + 0.5, n.y + 0.5); if (seen(p)) label(c, { x: p.x, y: p.y - Math.max(20, z * 2.3) }, M.name, COLORS[M.id], '#0d0b12'); }
+    for (const M of S.minds) if (M && M.alive && M.id > 1) { const n = Sim.getB(S, M.nuc); if (!n) continue; const p = P(n.x + 0.5, n.y + 0.5); if (!seen(p)) continue; const y = p.y - Math.max(20, z * 2.3); label(c, { x: p.x, y }, M.name, COLORS[M.id], '#0d0b12');
+      const has = Sim.lessons(S, M), l = M.line === S.minds[1].line && Sim.learning(M); // what your lost pieces are learning
+      if (has.length) label(c, { x: p.x, y: y - 24 }, `Take it for ${has.map(id => Sim.MEMORY[id].name).join(', ')}`, '#f3ead6', '#0d0b12'); else if (l) label(c, { x: p.x, y: y - 24 }, `${Sim.MEMORY[l.id].name} ${Math.floor(l.p * 100)}%`, '#0d0b12', COLORS[M.id], l.p); }
 
     if (ui.ghost) { const g = ui.ghost, p = P(g.x + 0.5, g.y + 0.5); c.strokeStyle = g.ok ? '#f3ead6' : '#ff4a64'; c.lineWidth = 2;
       c.setLineDash([5, 5]); c.beginPath(); c.arc(p.x, p.y, g.r * z, 0, 7); c.stroke(); c.setLineDash([]);
@@ -326,14 +393,20 @@ class View {
       c.save(); c.translate(p.x, p.y); c.globalAlpha = g.ok ? 1 : 0.5; glyph(c, g.type, Math.max(8, z * 0.95), t, g.ok ? COLORS[1] : '#ff4a64'); c.restore(); }
     if (ui.cut) { const p = P(ui.cut.x0, ui.cut.y0), q = P(ui.cut.x1, ui.cut.y1); c.strokeStyle = '#1a0d08'; c.lineWidth = 7; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); c.stroke(); c.strokeStyle = '#ff4a64'; c.lineWidth = 3; c.stroke();
       label(c, { x: q.x, y: q.y - 22 }, ui.cut.n ? `Severs ${ui.cut.n} cells: ${ui.cut.temper ? 'will wake ' + ui.cut.temper : ui.cut.n < 4 ? 'too small to wake' : 'temper unknown'}` : 'Severs nothing yet', '#ff4a64', '#1a0508'); }
+    if (ui.mark) { const k = ui.mark, w = 0.5 + 0.5 * Math.sin(t * 4); c.setLineDash([8, 7]); c.lineDashOffset = -t * 16;
+      const path = () => { c.beginPath(); if (k.line) { const p = P(k.line.x0, k.line.y0), q = P(k.line.x1, k.line.y1); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); } else { const p = P(k.x, k.y); c.arc(p.x, p.y, Math.max(20, k.r * z) + w * 4, 0, 7); } c.stroke(); };
+      c.strokeStyle = '#0d0b12'; c.lineWidth = 8; path(); c.strokeStyle = '#fff'; c.lineWidth = 4; path(); c.setLineDash([]);
+      if (k.label) { const p = P(k.x, k.y); label(c, { x: p.x, y: p.y - Math.max(20, k.r * z) - 20 }, k.label, '#f3ead6', '#0d0b12'); } }
     for (const f of ui.fx) { const p = P(f.x, f.y), k = (t - f.t) / f.d; if (k > 1 || k < 0) continue; c.globalAlpha = 1 - k; c.strokeStyle = f.c; c.lineWidth = 4 * (1 - k) + 1; c.beginPath(); c.arc(p.x, p.y, f.r * z * (0.2 + k), 0, 7); c.stroke(); c.globalAlpha = 1; }
   }
 }
 
 function text(c, s, x, y, size, col) { c.font = `700 ${size}px "Familjen Grotesk", system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = col; c.fillText(s, x, y); }
-function label(c, p, s, bg, fg) {
+function label(c, p, s, bg, fg, part) { // part = how much of the pill to fill, for progress
   c.font = '700 13px "Familjen Grotesk", system-ui, sans-serif'; const w = c.measureText(s).width + 14;
-  c.fillStyle = bg; c.beginPath(); c.roundRect(p.x - w / 2, p.y - 10, w, 20, 10); c.fill(); text(c, s, p.x, p.y + 1, 13, fg);
+  c.fillStyle = bg; c.beginPath(); c.roundRect(p.x - w / 2, p.y - 10, w, 20, 10); c.fill();
+  if (part) { c.save(); c.clip(); c.globalAlpha = 0.35; c.fillStyle = fg; c.fillRect(p.x - w / 2, p.y - 10, w * part, 20); c.restore(); fg = '#fff'; }
+  text(c, s, p.x, p.y + 1, 13, fg);
 }
 
 // Organs. Shared by the map and the dock buttons.
@@ -372,6 +445,16 @@ function glyph(c, type, r, t, col) {
     c.beginPath(); for (let k = 0; k <= 20; k++) { const y = -r * 0.9 + k / 20 * r * 1.8; c.lineTo(Math.sin(k * 0.45) * r * 0.5, y); } c.stroke();
     c.strokeStyle = bone; c.beginPath(); for (let k = 0; k <= 20; k++) { const y = -r * 0.9 + k / 20 * r * 1.8; c.lineTo(-Math.sin(k * 0.45) * r * 0.5, y); } c.stroke();
   }
+}
+function blaze(c, x, y, r, t) { // a tongue of flame, standing on x, y
+  for (const [k, col] of [[1, '#ff5a1f'], [0.66, '#ffa62b'], [0.34, '#fff0b8']]) { const h = r * 1.5 * k * (0.85 + 0.2 * Math.sin(t * 11 + k * 5)), w = r * 0.55 * k, s = Math.sin(t * 7 + k * 3) * r * 0.16;
+    c.fillStyle = col; c.beginPath(); c.moveTo(x - w, y); c.quadraticCurveTo(x - w * 1.1, y - h * 0.5, x + s, y - h); c.quadraticCurveTo(x + w * 1.1, y - h * 0.5, x + w, y); c.quadraticCurveTo(x, y + w * 0.7, x - w, y); c.fill(); }
+}
+function person(c, x, y, r, u, t) { // seen from above
+  c.save(); c.translate(x, y); c.fillStyle = 'rgba(14,12,19,.4)'; c.beginPath(); c.ellipse(r * 0.2, r * 0.35, r * 1.1, r * 0.8, 0, 0, 7); c.fill(); c.rotate(u.a); const guard = u.kind !== 'settler', step = Math.sin(t * 9 + u.x * 3) * r * 0.25;
+  if (guard) { c.fillStyle = '#ff8a3d'; c.beginPath(); c.roundRect(-r * 1.25, -r * 0.45, r * 0.7, r * 0.9, r * 0.25); c.fill(); c.strokeStyle = '#2a2c33'; c.lineWidth = r * (u.kind === 'lobber' ? 0.62 : 0.34); c.beginPath(); c.moveTo(r * 0.2, r * 0.45); c.lineTo(r * 1.7, r * 0.45); c.stroke(); }
+  c.fillStyle = guard ? '#e9e2d2' : '#8d9db3'; c.beginPath(); c.ellipse(0, guard ? 0 : step * 0.3, r * 0.6, r * (guard ? 1 : 0.75), 0, 0, 7); c.fill();
+  c.fillStyle = guard ? '#38404f' : '#4a3a30'; c.beginPath(); c.arc(0, 0, r * 0.46, 0, 7); c.fill(); if (guard) { c.fillStyle = '#ffc21f'; c.fillRect(r * 0.16, -r * 0.22, r * 0.2, r * 0.44); } c.restore();
 }
 function shear(c, x, y, r, f, t) {
   c.save(); c.translate(x, y); c.rotate(f.a); const g = f.bite ? 0.35 + 0.35 * Math.sin(t * 16) : 0.25;
