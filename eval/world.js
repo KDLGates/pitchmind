@@ -29,6 +29,7 @@ function pressure(S, safe, churn) {
   if (S.over) return 0; const out = [1 - safe, 0.8 * churn / (churn + 15)];
   for (const p of adrift(S)) out.push(clamp(0.25 + 0.4 * (1 - p.left / p.grace) + p.n / S.minds[1].cells));
   if (S.quakes.some(q => q.cells.some(i => S.o[i] === 1))) out.push(0.5);
+  if ((S.throws || []).some(q => q.at === S.minds[1].nuc)) out.push(0.9);
   if (S.fauna.some(c => c.bite && [...Array(9)].some((_, e) => S.o[((c.y | 0) + (e / 3 | 0) - 1) * W + (c.x | 0) + e % 3 - 1] === 1))) out.push(0.25);
   if (S.town && S.town.units.some(u => u.raid)) out.push(0.6); return Math.max(...out);
 }
@@ -43,6 +44,7 @@ function choices(S) {
   if (foes(S).some(m => G.lessons(S, m).length)) out.push('a lost piece with a memory to bring home');
   if (foes(S).some(m => m.mass < M.mass * 1.2 && !G.lessons(S, m).length)) out.push('a rival weak enough to go for');
   if (S.husks.some(h => !h.by && S.pieces && Math.hypot(h.x - nuc(S, 1).x, h.y - nuc(S, 1).y) < 40)) out.push('a husk to reach');
+  if (!G.canThrow(S, 1) && foes(S).some(m => !G.canThrow(S, 1, m.id))) out.push('a throw at another nucleus');
   if (S.town && S.town.seen) out.push('soldiers to meet, or walls to eat'); return out;
 }
 function standing(S) {
@@ -63,6 +65,7 @@ function tell(S, e) {
     case 'perished': return e.who === 1 ? [3, 'your nucleus burns away'] : [1, `${e.name} burns away with what it knew`];
     case 'husk': return [1, 'a husk asks: strip it, burn it or listen']; case 'learned': return [1, `adapted: ${TECH[e.id].name}`]; case 'built': return [1, `${FACILITIES[e.type].name} grown`]; case 'cold': return [1, 'out of heat: stoked organs go cold'];
     case 'taken': return [1, e.by === 1 ? `you take a ${e.type} from ${who(e.was)}` : `${who(e.by)} takes your ${e.type}`]; case 'quake': return mine ? [1, 'a fissure is opening under you'] : null;
+    case 'thrown': return e.to === 1 ? [3, `${e.name} throws tar at your nucleus`] : [e.by === 1 ? 2 : 1, `${who(e.by)} throw${e.by === 1 ? '' : 's'} tar at ${who(e.to)}`]; case 'landed': return e.to === 1 || e.by === 1 ? [2, `the tar lands on ${who(e.to)}`] : null;
     case 'nest': return e.by === 1 ? [1, 'burrow smothered'] : null; case 'seen': return [2, 'the settlers have noticed you']; case 'lit': return [1, 'your tar is on fire']; case 'raid': return [2, `${e.n} soldiers come out to burn you`];
     case 'breach': return [2, 'the wall is open']; case 'razed': return [1, `${C.KINDS[e.kind].name} taken by ${who(e.by)}`]; default: return null;
   }
@@ -97,7 +100,7 @@ function text(S, bot) {
 /* ---------- a player's own orders ---------- */
 const ORDERS = {
   pull: (S, x, y) => G.setPull(S, 1, x, y), move: (S, n, x, y) => G.movePull(S, 1, n, x, y), clear: (S, n) => (S.minds[1].pulls[n] ? (G.clearPull(S, 1, n), {}) : { err: 'no such pull' }),
-  build: (S, type, x, y) => (FACILITIES[type] ? G.build(S, 1, type, y * W + x) : { err: `no organ called ${type}` }), stoke: (S, id, on) => G.stoke(S, 1, id, on), dissolve: (S, id) => G.dissolve(S, 1, id),
+  build: (S, type, x, y) => (FACILITIES[type] ? G.build(S, 1, type, y * W + x) : { err: `no organ called ${type}` }), stoke: (S, id, on) => G.stoke(S, 1, id, on), dissolve: (S, id) => G.dissolve(S, 1, id), throw: (S, to) => G.throwTar(S, 1, to),
   cut: (S, x0, y0, x1, y1) => { if (!G.cut(S, 1, x0, y0, x1, y1)) return { err: 'that line crosses none of your tar' }; G.letGo(S, 1); return {}; }, adapt: (S, id) => (TECH[id] ? G.research(S, 1, id) : { err: `no adaptation called ${id}` }), husk: (S, what) => (G.HUSK[what] ? G.useHusk(S, 1, what) : { err: 'strip, burn or listen' }),
 };
 

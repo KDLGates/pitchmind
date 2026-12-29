@@ -70,6 +70,36 @@ check('taking a nucleus folds that mind into yours', () => {
   for (let t = 0; t < 1200 && R.alive; t++) { S.m[n.i] = 10; for (const i of [n.i + 1, n.i + 2]) S.m[i] = 10; G.step(S); }
   assert(!R.alive); assert.equal(S.o[r.i], 1);
 });
+// Two minds facing each other late in the game, with mineral to spend
+function late() {
+  const S = quiet(G.newGame(5, 'standard')), n = nucOf(S, 1), r = nucOf(S, 2); S.t = G.THROW.from + 1; S.minds[1].min = 5000;
+  for (let i = 0; i < G.N; i++) if (S.o[i] === 1 || (S.ter[i] !== G.ROCK && Math.hypot(G.X(i) - n.x, G.Y(i) - n.y) < 7)) { S.o[i] = 1; S.m[i] = 10; } G.step(S); return { S, n, r };
+}
+check('a throw waits for its minute, its price and its target', () => {
+  const { S } = late(), M = S.minds[1]; assert.equal(G.canThrow(S, 1, 2), null);
+  S.t = G.THROW.from - 5; assert(/minute 8/.test(G.canThrow(S, 1, 2))); S.t = G.THROW.from + 1;
+  M.min = 999; assert(/mineral/.test(G.canThrow(S, 1, 2))); M.min = 5000; assert(G.throwTar(S, 1, 1).err); assert(G.throwTar(S, 1, 5).err);
+  S.minds[2].close = true; assert(/on your side/.test(G.canThrow(S, 1, 2))); S.minds[2].close = false;
+  assert(G.throwTar(S, 1, 2).ok); assert.equal(M.min, 4000); assert.equal(G.throwCost(S, 1), 1500); assert(/in the air/.test(G.canThrow(S, 1, 2)));
+});
+check('thrown tar gives its warning, then lands round the nucleus, cut off, and takes no more than it carries', () => {
+  const { S, r } = late(); S.minds[2].think = 1e9; G.throwTar(S, 1, 2); run(S, 6.5); assert.equal(S.o[r.i + 2], 2); for (let i = 0; i < G.N; i++) if (S.o[i] === 1) S.s[i] = 2; const before = S.minds[1].mass, theirs = S.minds[2].mass; run(S, 0.8);
+  assert.equal(S.o[r.i + 2], 1); assert.equal(S.s[r.i + 2], 0, 'it lands plain'); assert(S.pieces.some(p => p.owner === 1)); assert(before - S.minds[1].mass < G.THROW.most + 5); assert(S.minds[1].mass + S.minds[1].loose * 14 > 0 && S.minds[2].mass < theirs);
+  assert(S.ev.some(e => e.k === 'thrown' && e.by === 1 && e.to === 2) && S.ev.some(e => e.k === 'landed')); assert.equal(S.throws.length, 0);
+});
+check('deep tar round a nucleus swallows a full throw, and thin tar does not, sooner with a pull on it', () => {
+  const fall = (depth, pull) => { const { S, r } = late(); if (pull) G.setPull(S, 1, r.x, r.y); G.throwTar(S, 1, 2); run(S, 6.9); for (let i = 0; i < G.N; i++) if (S.o[i] === 2) S.m[i] = depth; for (let t = 1; t <= 20; t++) { run(S, 1); if (!S.minds[2].alive) return t; } return 99; };
+  assert.equal(fall(8, true), 99); assert.equal(fall(8, false), 99); const alone = fall(1, false), pulled = fall(1, true); assert(pulled < alone && alone <= 20, `${pulled} ${alone}`);
+});
+check('a rival that is thrown at pulls home, and rivals throw too', () => {
+  const { S, r } = late(); S.minds[2].ai = true; G.throwTar(S, 1, 2); run(S, 1.2); assert(S.minds[2].pulls.length === 1 && S.minds[2].pulls[0].x === r.x && S.minds[2].pulls[0].y === r.y);
+  const B = late().S; B.minds[1].min = 0; B.minds[2].ai = true; B.minds[2].min = 1000; for (let i = 0; i < G.N; i++) if (B.o[i] === 2) B.m[i] = 12; run(B, 2); assert(B.ev.some(e => e.k === 'thrown' && e.by === 2 && e.to === 1));
+});
+check('a throw survives saving, costs nothing if its target is gone, and stays out of the campaign', () => {
+  const { S } = late(); G.throwTar(S, 1, 2); run(S, 2); const L = G.load(JSON.parse(JSON.stringify(G.save(S)))); assert.equal(L.throws.length, 1); assert(Math.abs(L.throws[0].in - S.throws[0].in) < 0.01);
+  S.minds[2].alive = false; run(S, 0.2); assert.equal(S.throws.length, 0); assert(S.minds[1].min >= 5000); assert.equal(S.minds[1].threw, 0);
+  const C = require('./town.js').newChapter(0, 'standard'); C.t = 999; C.minds[1].min = 9999; assert(G.canThrow(C, 1));
+});
 const grown = (S, k, type, i) => { S.minds[k].min = S.minds[k].heat = 500; const r = G.build(S, k, type, i); assert(r.ok, r.err); const b = G.getB(S, S.b[i]); b.prog = 1; return b; };
 // A wall of rival tar five cells from your spire
 function facing() {
@@ -126,7 +156,7 @@ check('a pull with a strain turns the tar around it for 2 mineral a cell, and ne
 });
 check('Crust sets: it does not flow away, and holds far longer than plain tar', () => {
   const { S, n } = bridged(); paint(S, 1, CRUST, x => x >= n.x + 14); G.setPull(S, 1, n.x - 5, n.y); const sum = () => { let q = 0; for (let y = -3; y <= 3; y++) for (let x = 14; x <= 20; x++) q += S.m[at(n.x + x, n.y + y)]; return q; }, was = sum(); run(S, 10); assert(sum() > was * 0.8, `${sum()} of ${was}`);
-  const last = strain => { const { S, n } = bridged(); S.minds[2].alive && (S.minds[2].pulls = []); for (let y = -3; y <= 3; y++) for (let x = 21; x <= 23; x++) { S.o[at(n.x + x, n.y + y)] = 2; S.m[at(n.x + x, n.y + y)] = 8; } S.d.fill(0); paint(S, 1, strain, x => x >= n.x + 14); let t = 0; while (S.o[at(n.x + 19, n.y)] === 1 && t < 60) { for (let y = -3; y <= 3; y++) for (let x = 21; x <= 23; x++) if (S.o[at(n.x + x, n.y + y)] === 2) S.m[at(n.x + x, n.y + y)] = 8; run(S, 0.5); t += 0.5; } return t; };
+  const last = strain => { const { S, n } = bridged(); S.minds[2].alive && (S.minds[2].pulls = []); for (let y = -3; y <= 3; y++) for (let x = 21; x <= 23; x++) { S.o[at(n.x + x, n.y + y)] = 2; S.m[at(n.x + x, n.y + y)] = 8; } S.d.fill(0); paint(S, 1, strain, x => x >= n.x + 14); let t = 0; while (S.o[at(n.x + 17, n.y)] === 1 && t < 120) { for (let y = -3; y <= 3; y++) for (let x = 21; x <= 23; x++) if (S.o[at(n.x + x, n.y + y)] === 2) S.m[at(n.x + x, n.y + y)] = 8; run(S, 0.5); t += 0.5; } return t; };
   const plain = last(0), crust = last(CRUST); assert(crust > plain * 1.8, `crust ${crust} s, plain ${plain} s`);
 });
 check('an Acid pull eats a way through rock that other pulls cannot take, but never the rim', () => {
