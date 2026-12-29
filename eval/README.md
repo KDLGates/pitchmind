@@ -1,6 +1,12 @@
 # How Pitchmind is evaluated
 
-This folder plays Pitchmind with scripted players, records what happened, and checks the recordings against the rules below. The rules belong to this game. The parts every game shares are in `kit/`, a copy from [Fun Lab](https://github.com/KDLGates/fun-lab). Don't edit the copy: change it there and copy it again.
+This framework is Pitchmind's own. The game is about the parts of you that come off, so that is what it measures:
+
+- **Pieces** (`pieces.js`). Every piece that is cut off is followed through its life: how it came off, whether it was fetched or woke, what it learned, and how it ended.
+- **Crossroads** (`crossroads.js`). A game is saved exactly at a real decision, such as a piece adrift. Each answer is then carried on into the same futures by the same player. That shows whether the answer matters and whether one answer is always right, which a win rate cannot.
+- **Whole games** (`framework.js`). Players who differ in intent and skill, for how games end and whether the levels suit their players.
+
+Saving and replaying runs, playing many at once, and the pages that show them come from [Fun Lab](https://github.com/KDLGates/fun-lab)'s shared kit, copied into `kit/`. The kit is a recommendation. Its general measure of boredom is shown but no rule here rests on it, because quiet with something to weigh is good in this game.
 
 Nothing here has been played by a person. Every number is about scripted players, and says so when it is quoted.
 
@@ -10,7 +16,10 @@ Nothing here has been played by a person. Every number is about scripted players
 
 | Rule | | What it says |
 |---|---|---|
-| S1 | agreed | Getting your own empire split is worth it. A player who lets pieces go and takes them back wins at least as often as one who plays the same way without. |
+| S1 | agreed | Getting your own empire split is worth it. Cutting a piece loose leaves you at least as well off as staying whole, and a player who does it wins at least as often as one who does not. |
+| S2 | proposed | Fetching a lost piece and letting it go are both right sometimes. Where one is clearly better, each is that one at least a fifth of the time. |
+| S3 | proposed | A piece that wakes gets to live. At least half of them learn something, and a splitting player brings at least a quarter home wiser. |
+| S4 | proposed | Going on as a lost piece is a second chance. At least a third of those who do are still there three minutes later. |
 | L1 | proposed | Doing nothing never wins. |
 | L2 | proposed | Growing and never reaching for another mind wins at most half as often as going for one. |
 | E1 | proposed | Each level suits its player. Calm: 50 to 90% at ordinary skill, and at least 40% for a novice. Standard: 25 to 60% at ordinary skill. Fractious: 15 to 50% for an expert. |
@@ -18,7 +27,8 @@ Nothing here has been played by a person. Every number is about scripted players
 | D1 | proposed | The best way to play wins at most half again as often as the next best, at equal skill. |
 | F1 | proposed | Losing for good is seen coming: at least 20 seconds of danger first, nine times in ten. |
 | C1 | proposed | Being outgrown is not the end. From the checkpoint where another mind is half as big again, at least one player in five still wins. |
-| Q1 | proposed | A player who acts is idle for at most a tenth of a game. |
+| D2 | proposed | Attacking or growing, and what to do with a husk, are open questions too. Where one answer is clearly better, each is that one at least a tenth of the time. |
+| Q1 | proposed | Something happens to you in nearly every minute. At most one in five passes without news, after the first two. |
 | G1 | proposed | The end does not drag. Once the result is plain, half of all games are over within three minutes. |
 | G2 | proposed | A game comes to an end. At most one in ten is still undecided after 25 minutes. |
 
@@ -39,6 +49,12 @@ An intent and a skill make a player, such as `splitter@regular`.
 
 `start`, `calm` and `fractious` are whole games on the three levels. `ch1` to `ch3` are the campaign. The rest are the title screen's checkpoints, from `../stages.js`.
 
+## How a crossroads is scored
+
+Five decisions are replayed: a piece adrift, cutting a limb on purpose, taking a wiser piece back, attacking or growing, and a husk. After four minutes a future is worth 1 if the game was won and 0 if it was lost. If it is still going, it is worth your share of the tar between you and the largest other mind. One point is a hundredth of that.
+
+An answer is clearly better when it beats the next by five points and by more than its futures scatter. The answers are as good as the scripted player who carries them out, so a small edge says little about a person.
+
 ## What a script can promise
 
 `node eval/test.js` holds these. They are about the measuring, not about whether the game is good.
@@ -50,6 +66,8 @@ An intent and a skill make a player, such as `splitter@regular`.
 - **P5** A game played by hand can be remade from its orders, and a refused order says why.
 - **P6** Changing the game mid-run is counted as help, and a spoiled game really has nobody to fear.
 - **P7** Every finding is complete.
+- **P8** Every piece that comes off is followed to an end, and no waking is missed.
+- **P9** A crossroads repeats exactly.
 
 The player's own save is not good enough for P2. It rounds, and leaves out what the game works out again, so a minute later several hundred cells have a different owner. `world.js` therefore saves everything, including what `sim.js` keeps between steps.
 
@@ -60,11 +78,20 @@ node eval/test.js                                    the promises, in under a mi
 node eval/run.js                                     everything it can do
 node eval/run.js check                               is the framework sound, from every starting point
 node eval/run.js play NAME --bots a,b --warps c --seeds 10
-node eval/run.js report NAME                         the rules, against those games
+node eval/run.js lives NAME                          what became of every piece in those games
+node eval/run.js cross NAME --kinds adrift,split     replay decisions with each answer
+node eval/run.js report NAME                         the rules, against those games and the decisions replayed on the same build
 node eval/run.js compare BEFORE AFTER                what a change did
 ```
 
 Runs go in `runs/`, which is not committed. What they taught us goes in `findings.jsonl`, one finding a line, and Fun Lab reads that file.
+
+## Known weak spots
+
+- `pressure` sits near .5 whenever a fissure is under you or ground changes hands, so the kit counted no quiet stretches in games that plainly had them. Q1 is Pitchmind's own measure, but it counts small pieces coming off as news and is probably too kind as well.
+- A crossroads looks four minutes ahead. A memory that pays off later than that is not counted.
+- Moments from one game resemble each other. Check a close result game by game before believing it.
+- The scripted player chooses what to cut by a simple rule. A person may cut better pieces at better moments.
 
 ## What this cannot tell you
 
