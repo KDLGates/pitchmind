@@ -1,4 +1,5 @@
-// node test.js   checks the rules, then plays whole games with scripted players. For balance runs see play.js.
+// node test.js          checks the rules, then plays whole games with scripted players. For balance runs see play.js.
+// node test.js 2/3      only the second third of it, so that three can run at once. Together the parts are everything.
 const assert = require('assert');
 const G = require('./sim.js');
 const run = (S, sec) => { for (let i = 0; i < sec * 10 && !S.over; i++) G.step(S); };
@@ -6,7 +7,8 @@ const quiet = S => { S.nests = []; S.fauna = []; S.quakeIn = 1e9; S.minds[2].ai 
 const at = (x, y) => y * G.W + x;
 const nucOf = (S, k) => G.getB(S, S.minds[k].nuc);
 let passed = 0;
-const check = (name, fn) => { fn(); passed++; console.log('ok   ' + name); };
+const [part, parts] = (process.argv[2] || '1/1').split('/').map(Number); let turn = 0; const mine = () => turn++ % parts === part - 1;
+const check = (name, fn) => { if (!mine()) return; fn(); passed++; console.log('ok   ' + name); };
 
 // Two blobs joined by a one-cell bridge, on open ground
 function bridged() {
@@ -96,7 +98,7 @@ check('a woken piece grows what you turned down, and taking it teaches you', () 
   const { S, n } = bridged(); S.minds[1].tech.caustic = true; G.cut(S, 1, n.x + 9, n.y - 3, n.x + 9, n.y + 3); run(S, 15);
   const R = S.minds.find(m => m && m.parent === 1); assert.equal(R.research.id, 'basalt'); R.ai = false; R.pulls = [];
   R.research.t = 74.5; run(S, 1); assert(R.tech.basalt);
-  const r = nucOf(S, R.id); r.hp = 0.01;
+  const r = nucOf(S, R.id); r.hp = 0.01; G.setPull(S, 1, r.x, r.y); // a young piece is only burned if you pull onto it
   for (let t = 0; t < 50 && R.alive; t++) { S.m[r.i] = 0.25; for (const j of [r.i + 1, r.i - 1, r.i + G.W, r.i - G.W]) { S.o[j] = 1; S.m[j] = 10; S.d[j] = 0; } G.step(S); }
   assert(!R.alive && S.minds[1].tech.basalt && S.minds[1].tech.caustic);
 });
@@ -123,7 +125,7 @@ function lost(organ) {
   const { S, n } = bridged(); if (organ) grown(S, 1, organ, at(n.x + 17, n.y));
   G.cut(S, 1, n.x + 9, n.y - 3, n.x + 9, n.y + 3); run(S, 40); const R = S.minds.find(m => m && m.parent === 1); R.ai = false; R.pulls = []; return { S, n, R };
 }
-const fell = (S, k, by) => { const r = nucOf(S, k); r.hp = 0.01; for (let t = 0; t < 50 && nucOf(S, k) === r; t++) { S.m[r.i] = 0.25; for (const j of [r.i + 1, r.i - 1, r.i + G.W, r.i - G.W]) { S.o[j] = by; S.m[j] = 10; S.d[j] = 0; } G.step(S); } };
+const fell = (S, k, by) => { const r = nucOf(S, k); r.hp = 0.01; if (by === 1) G.setPull(S, 1, r.x, r.y); for (let t = 0; t < 50 && nucOf(S, k) === r; t++) { S.m[r.i] = 0.25; for (const j of [r.i + 1, r.i - 1, r.i + G.W, r.i - G.W]) { S.o[j] = by; S.m[j] = 10; S.d[j] = 0; } G.step(S); } };
 check('a piece earns memories from what it does, and taking it back makes them yours', () => {
   const { S, R } = lost(); assert.deepEqual(R.own, {}); R.deeds.feast = 1000; run(S, 1.5); assert(R.own.feast && R.mem.feast === 1); assert(!S.minds[1].mem.feast);
   fell(S, R.id, 1); assert(!R.alive); assert.equal(S.minds[1].mem.feast, 1);
@@ -147,6 +149,32 @@ check('without kin, losing your nucleus ends it', () => { const { S } = bridged(
 check('a young piece leaves you alone unless it woke vengeful', () => {
   const a = lost('digester'), b = lost('spire'); assert.equal(a.R.temper, 'hungry'); assert.equal(b.R.temper, 'vengeful');
   assert(G.atPeace(a.S, a.R, a.S.minds[1])); assert(!G.atPeace(b.S, b.R, b.S.minds[1])); a.S.t += G.YOUNG; assert(!G.atPeace(a.S, a.R, a.S.minds[1]));
+});
+// Let go of the far blob on purpose, with an organ in it so that its temper is known, and leave it to wake
+function letLoose(organ = 'digester') {
+  const { S, n } = bridged(); grown(S, 1, organ, at(n.x + 17, n.y)); G.cut(S, 1, n.x + 9, n.y - 3, n.x + 9, n.y + 3); G.letGo(S, 1); return { S, n };
+}
+check('a cut you made stays open however much tar presses on it, until you pull onto the piece', () => {
+  const press = (S, n) => { for (let i = 0; i < G.N; i++) if (S.o[i] === 1 && !(S.d[i] > 0) && G.X(i) > n.x + 2) S.m[i] = 9; };
+  const a = letLoose(); for (let t = 0; t < 120; t++) { press(a.S, a.n); G.step(a.S); assert.equal(a.S.pieces.length, 1, 'closed after ' + t / 10 + ' s'); }
+  const c = letLoose(); G.setPull(c.S, 1, c.n.x + 24, c.n.y); run(c.S, 12); assert.equal(c.S.pieces.length, 1, 'a pull past the piece closed the cut');
+  const b = letLoose(); G.setPull(b.S, 1, b.n.x + 17, b.n.y); run(b.S, 13); assert.equal(b.S.pieces.length, 0); assert.equal(b.S.woken, 0); assert.equal(b.S.apart, null);
+});
+check('a young piece sends you tar by its size, without losing any, and stops when it turns', () => {
+  const { S } = letLoose(); run(S, 16); const R = S.minds.find(m => m && m.parent === 1); R.ai = false; R.pulls = []; run(S, 0.1); assert(R.close);
+  const own = R.mass, was = R.fed, n = R.cells; run(S, 10); assert(Math.abs((R.fed - was) / 10 - n * G.T.FEED) < n * G.T.FEED * 0.35, R.fed - was + ' from ' + n); assert(R.mass > own);
+  S.ev = []; S.t = R.born + G.YOUNG - 0.5; run(S, 3); assert(!R.close && S.ev.filter(e => e.k === 'turned').length === 1); const end = R.fed; run(S, 5); assert.equal(R.fed, end);
+});
+check('pulling onto a young piece ends the feeding, and a vengeful one never feeds you', () => {
+  const { S } = letLoose(); run(S, 16); const R = S.minds.find(m => m && m.parent === 1), r = nucOf(S, R.id); R.ai = false; R.pulls = []; run(S, 0.1); assert(R.close); G.setPull(S, 1, r.x, r.y); run(S, 0.1); assert(!R.close);
+  G.clearPull(S, 1, 0); run(S, 0.1); assert(R.close); const v = letLoose('spire'); run(v.S, 20); const V = v.S.minds.find(m => m && m.parent === 1); assert.equal(V.temper, 'vengeful'); assert.equal(V.fed, 0);
+});
+check('you and a young piece do not burn each other where you touch', () => {
+  const touch = pull => { const { S, n } = letLoose(); run(S, 16); const R = S.minds.find(m => m && m.parent === 1); R.ai = false; R.pulls = []; const r = nucOf(S, R.id); for (let x = n.x + 1; x < n.x + 14; x++) { const i = at(x, n.y); S.o[i] = 1; S.m[i] = 4; S.d[i] = 0; } if (pull) G.setPull(S, 1, r.x, r.y); run(S, 0.1); const c = R.cells; run(S, 10); return c - R.cells; };
+  assert(touch(false) <= 0); assert(touch(true) > 5);
+});
+check('a piece let go on purpose without an organ never wakes vengeful', () => {
+  for (let s = 0; s < 24; s++) { const { S, n } = bridged(); S.r = s * 977; G.cut(S, 1, n.x + 9, n.y - 3, n.x + 9, n.y + 3); G.letGo(S, 1); run(S, 14.5); const R = S.minds.find(m => m && m.parent === 1); assert(R && R.temper !== 'vengeful'); }
 });
 check('the same map plays out the same way, whatever was played before it', () => {
   const end = () => { const S = G.newGame(3, 'standard'); S.minds[1].ai = true; run(S, 90); return [S.minds[1].cells, S.minds[1].mass, S.fauna.length].join(); };
@@ -248,5 +276,5 @@ check('committed play can win on calm', () => { // a scripted player on four map
   for (let s = 1; s <= 4; s++) { const r = P.run({ kind: 'game', style: 'steady', diff: 'calm', seed: s }); won += r.result === 'won'; console.log(`       seed ${s}: ${r.result} at ${r.min.toFixed(1)} min`); }
   assert(won >= 2);
 });
-play(3, 'standard', 12);
+if (mine()) play(3, 'standard', 12);
 console.log(passed + ' checks passed');

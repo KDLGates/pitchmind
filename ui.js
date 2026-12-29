@@ -91,8 +91,9 @@ function events() {
     if (e.k === 'severed') { sfx.severed(); ring(e.x, e.y, '#ffc21f', 7); if (e.n >= T.WISP) tip('severed', { left: S.pieces.filter(p => p.owner === 1).reduce((a, p) => Math.min(a, p.left), 99) }, at); }
     else if (e.k === 'woke') {
       ring(e.x, e.y, Draw.COLORS[e.id], 10, 2); if (e.from !== 1) { say(`${e.name} has split from ${S.minds[e.from].name}.`, at); continue; }
-      sfx.woke(); if (!tip('woke', e, at)) say(`${e.name} has woken from your tar. ${e.temper === 'vengeful' ? 'It is vengeful, and comes straight for your nucleus.' : `It will leave you alone for ${YOUNG} s.`}${e.wants ? ` It is growing ${TECH[e.wants].name}, which you turned down.` : ''}`, at, 'sev');
-    } else if (e.k === 'rejoined') { sfx.good(); say('The severed piece is you again.'); }
+      sfx.woke(); if (!tip('woke', e, at)) say(`${e.name} has woken from your tar. ${e.temper === 'vengeful' ? 'It is vengeful, and comes straight for your nucleus.' : `It sends you tar for ${YOUNG} s, then turns on you.`}${e.wants ? ` It is growing ${TECH[e.wants].name}, which you turned down.` : ''}`, at, 'sev');
+    } else if (e.k === 'turned') { sfx.woke(); ring(e.x, e.y, Draw.COLORS[e.who], 10, 2); if (!tip('turned', e, at)) say(`${e.name} has grown up. It sent you ${e.sent} tar, and now it is your enemy.`, at, 'sev'); }
+    else if (e.k === 'rejoined') { sfx.good(); say('The severed piece is you again.'); }
     else if (e.k === 'absorbed') {
       ring(e.x, e.y, '#f3ead6', 12, 2); if (e.by !== 1) { if (e.who !== 1) say(`${e.byName} absorbed ${e.name}.`, at); continue; }
       taken++; sfx.good(); const kin = S.minds[e.who].line === 1, n = e.lived.length;
@@ -161,7 +162,7 @@ function flashHint(text, calm) { flash = { text, calm, t: performance.now() }; h
 
 const HINTS = {
   pull: () => { const n = Sim.maxPulls(S, 1), P = S.minds[1].pulls, k = Sim.nextMove(S, 1); return k < 0 ? 'Click where you want your tar to flow. It is drawn from the rest of you, and stays until you move or drop the pull.' : `Click new ground to move pull ${P[k].n}${P[k].fill > 0.85 ? ', which is full' : ''}. To move a different one, drag it. To drop one, click it.`; },
-  cut: () => 'Drag across your own tar to cut a piece loose. Let it live and it learns things you cannot; take it back and they are yours.',
+  cut: () => `Drag across your own tar to cut a piece loose. While it is young it sends you tar, more the bigger it is. After ${YOUNG} s it turns on you, just as big.`,
   kin: () => 'What your lost pieces are learning, and what you have already brought home.',
   adapt: () => 'Lasting changes, grown in pairs: taking one turns the other down.',
 };
@@ -213,7 +214,7 @@ function hud() {
   while (box.children.length > foes.length) box.lastChild.remove();
   foes.forEach((m, n) => { const b = box.children[n], e = b.children; e[0].style.background = Draw.COLORS[m.id];
     const line = (m.line === 1 ? 'Was you. ' : m.first ? 'Lost at planetfall. ' : '') + `${TEMPERS[m.temper].name}: ${TEMPERS[m.temper].does}`, learn = Object.keys(m.tech).filter(t => !M.tech[t]).map(t => TECH[t].name), near = Sim.learning(m), grow = m.research && !M.tech[m.research.id] ? `Growing ${TECH[m.research.id].name}, ${Math.ceil((m.research.time || TECH[m.research.id].time) - m.research.t)} s` : '', kin = m.line === 1, gains = [...Sim.lessons(S, m).map(t => MEMORY[t].name), ...learn];
-    const extra = [gains.length ? `Take it for ${gains.join(', ')}` : kin && near ? `Learning ${MEMORY[near.id].name}, ${Math.floor(near.p * 100)}%` : grow, kin && Sim.atPeace(S, M, m) ? `Leaves you alone for ${Math.ceil(YOUNG - S.t + m.born)} s` : ''].filter(Boolean).join('. ');
+    const extra = [gains.length ? `Take it for ${gains.join(', ')}` : kin && near ? `Learning ${MEMORY[near.id].name}, ${Math.floor(near.p * 100)}%` : grow, kin && Sim.atPeace(S, M, m) ? `${m.close ? `Sends you ${Sim.sends(S, m).toFixed(1)} tar a second` : 'You are at each other, so it sends nothing'}. Turns in ${Math.ceil(YOUNG - S.t + m.born)} s` : ''].filter(Boolean).join('. ');
     if (e[1].textContent !== m.name) e[1].textContent = m.name; const p = (m.cells / S.land * 100).toFixed(1) + '%'; if (e[2].textContent !== p) e[2].textContent = p; if (e[3].textContent !== line) e[3].textContent = line; if (e[4].textContent !== extra) e[4].textContent = extra;
     b.onclick = () => { const q = Sim.getB(S, m.nuc); if (q) go(q.x, q.y); }; });
   strip(); const allow = lesson && STEPS[lesson.n];

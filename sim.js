@@ -36,6 +36,7 @@ const T = {
   MAX_MINDS: 8,
   WISP: 4,          // severed pieces smaller than this dry up instead of waking
   GOAL: 0.4,
+  FEED: 0.08,       // tar a young piece of yours sends you for each cell it holds
 };
 
 // rival = how fast rivals eat and grow. stoke = what they burn heat on: 0 nothing, 1 defence, 2 everything.
@@ -303,7 +304,7 @@ function regrow(S) { // coral in the grove
 
 function addMind(S, k, name, temper) {
   return S.minds[k] = { id: k, name, temper, alive: true, ai: false, min: 40, heat: 10, tech: {}, research: null,
-    pulls: [], nuc: -1, think: rnd(S) * 2, cells: 0, mass: 0, loose: 0, listen: 0, cold: false, line: k, mem: {}, own: {}, deeds: {}, peak: 0, start: 0, rate: { mass: 0, min: 0, heat: 0 }, gain: { mass: 0, min: 0, heat: 0 }, parent: 0 };
+    pulls: [], nuc: -1, think: rnd(S) * 2, cells: 0, mass: 0, loose: 0, listen: 0, cold: false, line: k, mem: {}, own: {}, deeds: {}, peak: 0, start: 0, rate: { mass: 0, min: 0, heat: 0 }, gain: { mass: 0, min: 0, heat: 0 }, fed: 0, close: false, parent: 0 };
 }
 function nameFor(S) {
   const a = ['Ve', 'Osh', 'Mor', 'Ith', 'Kur', 'Ras', 'Eln', 'Dro', 'Umb', 'Qua', 'Sil', 'Yth', 'Gol', 'Nae'];
@@ -441,8 +442,27 @@ function cut(S, k, x0, y0, x1, y1) {
 // A pull into a piece you have just cut off would drag you straight back into it, so those let go.
 function letGo(S, k) {
   connect(S); const M = S.minds[k], was = M.pulls.length;
-  M.pulls = M.pulls.filter(p => !route(S, k, p).some(i => S.o[i] === k && S.d[i] > 0));
+  M.pulls = M.pulls.filter(p => !reaches(S, k, p));
+  if (M.loose) { S.apart = S.apart || new Uint8Array(N); for (let i = 0; i < N; i++) if (S.o[i] === k && S.d[i] > 0) S.apart[i] = 1; }
   return was - M.pulls.length;
+}
+const reaches = (S, k, p) => route(S, k, p).some(i => S.o[i] === k && S.d[i] > 0);
+// Is this pull on a severed piece, or right beside it? One that only passes by does not count.
+function fetches(S, k, p) {
+  for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if (inside(p.x + x, p.y + y)) { const i = (p.y + y) * W + p.x + x; if (S.o[i] === k && S.d[i] > 0) return true; }
+  return false;
+}
+// A cut you made stays open until you pull onto the piece: these are the cells your tar will not creep into meanwhile.
+const shut = new Uint8Array(N);
+function keepOpen(S) {
+  shut.fill(0); if (!S.apart) return;
+  for (const M of S.minds) if (M && M.loose && M.pulls.some(p => fetches(S, M.id, p))) for (let i = 0; i < N; i++) if (S.o[i] === M.id) S.apart[i] = 0;
+  let any = false;
+  for (let i = 0; i < N; i++) if (S.apart[i]) {
+    if (!S.o[i] || !(S.d[i] > 0)) { S.apart[i] = 0; continue; }
+    any = true; for (let e = 0; e < 8; e++) { const j = NB8[i * 8 + e]; if (j >= 0) shut[j] = S.o[i]; }
+  }
+  if (!any) S.apart = null;
 }
 function kill(S, i) {
   S.o[i] = 0; S.m[i] = 0; S.d[i] = 0;
@@ -478,7 +498,7 @@ function step(S) {
   S.t += DT; S.tick++;
   if (S.tick % 5 === 0) aura(S);
   for (const M of S.minds) if (M) M.gain = { mass: 0, min: 0, heat: 0 };
-  eat(S); flow(S); dry(S); fight(S); fauna(S); if (S.town) town.step(S); if (S.over) return; quakes(S); facilities(S); connect(S);
+  feed(S); eat(S); flow(S); dry(S); fight(S); fauna(S); if (S.town) town.step(S); if (S.over) return; quakes(S); facilities(S); connect(S);
   for (const M of S.minds) if (M && M.alive) {
     for (const r of ['mass', 'min', 'heat']) M.rate[r] += (M.gain[r] / DT - M.rate[r]) * 0.04;
     if (M.ai) { M.think -= DT; if (M.think <= 0) { M.think = 2.5 + rnd(S); think(S, M.id); } }
@@ -492,6 +512,9 @@ function live(S, M) {
   M.peak = Math.max(M.peak, M.cells); M.deeds.far = Math.max(M.deeds.far || 0, M.cells - M.start);
   if (M.peak >= 40 && M.cells < M.peak * 0.45) M.hurtAt = M.hurtAt || S.t;
   if (M.hurtAt) M.deeds.scar = S.t - M.hurtAt;
+  const age = S.t - M.born; if (M.parent === 1 && M.line === S.minds[1].line && M.temper !== 'vengeful' && !M.turned && age >= YOUNG) {
+    M.turned = true; const n = getB(S, M.nuc); if (age < YOUNG + 2) S.ev.push({ k: 'turned', who: M.id, name: M.name, sent: Math.round(M.fed || 0), n: M.cells, x: n.x, y: n.y });
+  }
   for (const id in MEMORY) if (!M.own[id] && (M.deeds[id] || 0) >= MEMORY[id].need) {
     M.own[id] = true; M.mem[id] = Math.min(3, (M.mem[id] || 0) + 1); // it is stronger for it too
     if (M.line === 1) { const n = getB(S, M.nuc); S.ev.push({ k: 'lived', who: M.id, id, x: n.x, y: n.y }); }
@@ -505,7 +528,13 @@ function learning(M) {
 }
 const level = m => (m < T.FIRM ? 0 : m < T.DEEP ? 1 : 2); // thin, firm, deep
 // The memories you would gain by taking this mind back
+const sends = (S, M) => (M.close ? M.cells * T.FEED : 0); // tar a second
 const lessons = (S, M) => (M.line === S.minds[1].line && M.id !== 1 ? Object.keys(M.own).filter(id => (S.minds[1].mem[id] || 0) < 3) : []);
+
+// While a piece you lost is young and you leave each other be, you are still close: it does not burn you where you touch,
+// and it sends you tar. Both end when it turns, or when either of you pulls onto the other.
+const onto = (S, A, B) => A.pulls.some(p => S.o[p.y * W + p.x] === B.id);
+const close = (S, M) => M.id !== 1 && M.alive && M.parent === 1 && M.line === S.minds[1].line && atPeace(S, M, S.minds[1]) && !onto(S, M, S.minds[1]) && !onto(S, S.minds[1], M);
 
 const did = (M, deed, n) => { M.deeds[deed] = (M.deeds[deed] || 0) + n; };
 function eat(S) {
@@ -521,9 +550,19 @@ function eat(S) {
   }
 }
 
+// The bigger the piece, the more it sends you, and the more there is to fear when it turns.
+function feed(S) {
+  const you = S.minds[1], seat = getB(S, you.nuc); let all = 0;
+  for (const M of S.minds) if (M) { M.close = close(S, M); if (M.close) { const q = M.cells * T.FEED * DT; M.fed = (M.fed || 0) + q; all += q; } }
+  if (!all) return;
+  const to = [seat.i]; for (let e = 0; e < 8; e++) { const j = NB8[seat.i * 8 + e]; if (j >= 0 && S.o[j] === 1) to.push(j); } // it wells up around your nucleus
+  for (const i of to) S.m[i] += all / to.length;
+  you.gain.mass += all;
+}
+
 function flow(S) {
   const { m, o, ter, hot, minds, d, wall } = S;
-  delta.fill(0); claim.fill(0);
+  delta.fill(0); claim.fill(0); keepOpen(S);
   const drop = [0, 0, 0, 0], share = [0, 0, 0, 0, 0, 0, 0, 0];
   // a pull whose pool is already deep lets spare tar move on to the others
   for (const M of minds) if (M) for (const p of M.pulls) {
@@ -560,7 +599,7 @@ function flow(S) {
         let sum = 0;
         for (let e = 0; e < 4; e++) {
           const j = NB4[i * 4 + e]; drop[e] = 0;
-          if (j < 0 || ter[j] === ROCK || (wall && wall[j] > 0) || hot[j] > 0 || (o[j] && o[j] !== k)) continue;
+          if (j < 0 || ter[j] === ROCK || (wall && wall[j] > 0) || hot[j] > 0 || (o[j] && o[j] !== k) || shut[j] === k) continue;
           if (f[j] < fi && (o[j] || !claim[j] || claim[j] === k)) { drop[e] = fi - f[j]; sum += drop[e]; }
         }
         if (!sum) continue;
@@ -578,7 +617,7 @@ function flow(S) {
     }
     if (m[i] > T.DEEP && rnd(S) < 0.25) {
       const j = NB4[i * 4 + rint(S, 4)];
-      if (j >= 0 && !o[j] && ter[j] !== ROCK && ter[j] !== BRINE && !(wall && wall[j] > 0) && hot[j] <= 0 && (!claim[j] || claim[j] === k)) {
+      if (j >= 0 && !o[j] && ter[j] !== ROCK && ter[j] !== BRINE && !(wall && wall[j] > 0) && hot[j] <= 0 && shut[j] !== k && (!claim[j] || claim[j] === k)) {
         claim[j] = k; delta[i] -= 1.2; delta[j] += 1.2;
       }
     }
@@ -611,8 +650,8 @@ function fight(S) {
     const k = o[i]; if (!k) continue;
     for (let e = 0; e < 4; e++) {
       const j = NB4[i * 4 + e]; if (j < 0 || !o[j] || o[j] === k) continue;
+      const M = minds[k]; if ((k === 1 && minds[o[j]].close) || (o[j] === 1 && M.close)) continue;
       any = true;
-      const M = minds[k];
       let p = m[i] * T.BITE * DT * (k === 1 && minds[o[j]].line === 1 ? T.RECALL : 1) * (M.tech.caustic ? 1.45 : 1) * (1 + 0.2 * (M.mem.blood || 0)) * (d[i] > 0 ? 0.5 : 1);
       // tar that is being pulled forward hits harder
       for (const pl of M.pulls) if (pl.f[j] < pl.f[i] || pl.f[i] <= POOL) { p *= 1.7; break; }
@@ -922,7 +961,7 @@ function wake(S, k, cells, mass) {
     if (S.m[i] > S.m[seat]) seat = i;
     if (S.b[i] >= 0) { const b = getB(S, S.b[i]); has[b.type] = b; }
   }
-  const temper = temperOf(Object.keys(has)) || (S.lesson ? 'hungry' : pick(S, ['vengeful', 'cunning', 'hungry']));
+  const temper = temperOf(Object.keys(has)) || (S.lesson ? 'hungry' : pick(S, S.apart && S.apart[cells[0]] ? ['cunning', 'hungry'] : ['vengeful', 'cunning', 'hungry'])); // let go on purpose, it bears no grudge
   const M = addMind(S, id, nameFor(S), temper);
   M.ai = true; M.parent = k; M.think = 0.5; M.born = S.t; M.line = P.line; M.start = M.peak = cells.length;
   const share = Math.min(0.25, mass / (P.mass + mass + 1));
@@ -972,12 +1011,14 @@ function think(S, k) {
   M.pulls = M.pulls.filter(p => S.t - p.t < 11 && !(o[p.y * W + p.x] === k && m[p.y * W + p.x] > 3));
   const max = maxPulls(S, k), aims = [];
 
+  const near = q => (q === 1 ? M.close : k === 1 && S.minds[q].close); // your own young pieces, and you to them
+
   // rescue its own severed pieces first: rivals know the rule too
   for (const p of S.pieces) if (p.owner === k && p.n > 8 && F[p.cell] < 14) aims.push({ s: 9, i: p.cell });
   // defend the nucleus
   for (let y = -7; y <= 7; y++) for (let x = -7; x <= 7; x++) if (inside(nuc.x + x, nuc.y + y)) {
     const j = (nuc.y + y) * W + nuc.x + x;
-    if (o[j] && o[j] !== k) { aims.push({ s: 8, i: j }); y = 9; break; }
+    if (o[j] && o[j] !== k && !near(o[j])) { aims.push({ s: 8, i: j }); y = 9; break; }
   }
   // strike
   for (const E of S.minds) {
@@ -1000,7 +1041,7 @@ function think(S, k) {
   // feed
   let best = null;
   for (let n = 0; n < 500 && !prey; n++) {
-    const i = rint(S, N); if (F[i] > 45 || o[i] === k || ter[i] === ROCK) continue;
+    const i = rint(S, N); if (F[i] > 45 || o[i] === k || ter[i] === ROCK || (o[i] && near(o[i]))) continue;
     let v = 0.7;
     if (org[i] > 1) v = org[i] * 0.55;
     if (ore[i] > 1) v = M.min < 70 ? 11 : 4;
@@ -1082,5 +1123,5 @@ const residue = {
 };
 const inner = { residue, rnd, pick, distField, kill, did, defMul, NB4, NB8, perish, repath, clearMind, setTown(t) { town = t; } }; // for town.js
 Object.assign(root, { inner, W, H, N, DT, INF, GROUND, ROCK, BRINE, VENT, LODE, T, DIFF, FACILITIES, STOKE, TECH, PAIRS, OTHER, HUSK, MEMORY, LESSON, YOUNG, HOME, TEMPERS, X, Y, inside, line,
-  newGame, newLesson, regrow, letGo, learning, lessons, level, step, setPull, movePull, clearPull, nextMove, route, maxPulls, stoke, dissolve, refund, useHusk, heir, thoughts, temperOf, atPeace, cost, canPlace, build, canResearch, research, cut, addQuake, weakLinks, count, getB, save, load });
+  newGame, newLesson, regrow, letGo, learning, sends, lessons, level, step, setPull, movePull, clearPull, nextMove, route, maxPulls, stoke, dissolve, refund, useHusk, heir, thoughts, temperOf, atPeace, cost, canPlace, build, canResearch, research, cut, addQuake, weakLinks, count, getB, save, load });
 })(typeof module !== 'undefined' && module.exports ? module.exports : (window.Sim = {}));
