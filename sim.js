@@ -38,8 +38,13 @@ const T = {
   GOAL: 0.4,
   STRAIN: 2,        // mineral to turn one cell of tar into a strain
   TURN: 4,          // cells a pull turns each second
-  TURN_R: 10,       // how far from the pull it turns them
   SPARE: 60,        // strains never spend your last mineral, so that there is some for an organ
+  GNAW: 2.5,        // seconds for one acid cell to eat one cell of rock
+  RAID: 40,         // seconds a severed piece of Quick still answers to you
+  EVOLVE: 1500,     // mineral for your one evolution
+  EVOLVE_AT: 300,   // seconds into a game before anyone can
+  RIPE: 300,        // cells you must have turned into a strain before you can evolve it
+  BANE: 45,         // seconds blighted ground stays poisonous
   FEED: 0.08,       // tar a young piece of yours sends you for each cell it holds
 };
 
@@ -101,14 +106,25 @@ const MEMORY = {
   crown: { name: 'Dominion',  need: 1,   deed: 'takes another mind',              does: 'You have one more pull.' },
 };
 const HOME = { min: 40, heat: 30 }; // paid for each memory brought home
-// What tar can be turned into, for mineral. S.s holds one per cell: 0 is plain. Each gives something up, so plain tar is never wrong.
+// What tar can be turned into, for mineral. S.s holds one per cell: 0 is plain. Each does something no other tar can, and gives something up.
+// reach = how far from the pull it turns tar
 const STRAINS = [
-  { id: 'plain', name: 'Plain',  does: 'Tar as it is. No strength and no weakness.', bite: 1, flow: 1, def: 1 },
-  { id: 'crust', name: 'Crust',  does: 'Takes half damage from everything, but flows half as fast.', bite: 1, flow: 0.5, def: 0.5 },
-  { id: 'acid',  name: 'Acid',   does: 'Burns others half as fast again and feeds on what it burns, but slowly dries up.', bite: 1.5, flow: 1, def: 1, feeds: 0.5, edge: 3, dry: 0.004 },
-  { id: 'quick', name: 'Quick',  does: 'Flows twice as fast, but does little damage in a fight.', bite: 0.6, flow: 2, def: 1 },
+  { id: 'plain', name: 'Plain', does: 'Tar as it is.' },
+  { id: 'crust', name: 'Crust', does: 'Sets into a wall. Rivals must chew through it, and it hardly dries, but it barely flows or bites.', bite: 0.3, flow: 0.01, def: 0.12, reach: 5 },
+  { id: 'acid',  name: 'Acid',  does: 'Eats rock: a pull across a ridge dissolves a passage. Feeds on tar it burns, but slowly dries up.', bite: 1.25, flow: 1, def: 1, feeds: 0.5, edge: 3, dry: 0.004, reach: 9 },
+  { id: 'quick', name: 'Quick', does: 'Flows faster, and a piece you cut loose still follows your pulls for 40 s. Then it wakes as a rival.', bite: 0.85, flow: 1.6, def: 1, reach: 9 },
 ];
+STRAINS[0].bite = STRAINS[0].flow = STRAINS[0].def = 1;
 const CRUST = 1, ACID = 2, QUICK = 3;
+// Once in a game a mind can evolve one strain it has grown enough of. The other five forms are then closed to it.
+const FORMS = {
+  reef:    { strain: CRUST, name: 'Reef',    does: 'Your walls grow coral, on themselves and on the ground beside them.' },
+  bastion: { strain: CRUST, name: 'Bastion', does: 'A piece that is mostly Crust stays yours when it is cut off, and never wakes.' },
+  sapper:  { strain: ACID,  name: 'Sapper',  does: 'Your Acid digests rival organs it takes, for three times their price in mineral, and 25 heat each.' },
+  blight:  { strain: ACID,  name: 'Blight',  does: 'Ground your Acid dies on poisons every other mind’s tar for 45 s.' },
+  pack:    { strain: QUICK, name: 'Pack',    does: 'Raiders last 100 s and feed on the tar they burn.' },
+  mimic:   { strain: QUICK, name: 'Mimic',   does: 'Raiders slip through rival tar unharmed, until they are 4 cells from a nucleus.' },
+};
 const ALONE = 2; // adaptations a mind can think of by itself; each memory allows one more
 const YOUNG = 120; // seconds a woken piece leaves its kin alone and goes for their enemies, unless it woke vengeful
 
@@ -179,22 +195,23 @@ function pop() {
   heapC[k] = c; heapI[k] = i;
   return top;
 }
+const soft = i => X(i) > 1 && Y(i) > 1 && X(i) < W - 2 && Y(i) < H - 2; // the rim of the map is never eaten
 // sources: [[cell, startCost], ...]
 // solid(i) = extra cells that cannot be crossed. Without it a wall can be, at a price: tar eats its way through.
 function distField(S, sources, brineCost, limit, solid) {
-  const wall = !solid && S.wall;
+  const wall = !solid && S.wall, melt = S.melt; // melt = this pull is Acid, and rock only slows it
   const f = new Float32Array(N).fill(INF), done = new Uint8Array(N);
   hn = 0;
-  for (const [i, c] of sources) if (S.ter[i] !== ROCK && c < f[i]) { f[i] = c; push(i, c); }
+  for (const [i, c] of sources) if ((S.ter[i] !== ROCK || melt) && c < f[i]) { f[i] = c; push(i, c); }
   while (hn) {
     const i = pop(); if (done[i]) continue; done[i] = 1;
     if (limit && f[i] > limit) break;
     for (let k = 0; k < 8; k++) {
-      const j = NB8[i * 8 + k]; if (j < 0 || done[j] || S.ter[j] === ROCK || (solid && solid(j))) continue;
+      const j = NB8[i * 8 + k]; if (j < 0 || done[j] || (S.ter[j] === ROCK && !(melt && soft(j))) || (solid && solid(j))) continue;
       if (k > 3) { // no squeezing diagonally between rocks
         if (S.ter[Y(i) * W + X(j)] === ROCK || S.ter[Y(j) * W + X(i)] === ROCK) continue;
       }
-      const c = f[i] + (k < 4 ? 1 : 1.414) * (S.ter[j] === BRINE ? brineCost : 1) + (wall && wall[j] > 0 ? 6 : 0);
+      const c = f[i] + (k < 4 ? 1 : 1.414) * (S.ter[j] === BRINE ? brineCost : 1) + (melt && S.ter[j] === ROCK ? 5 : 0) + (wall && wall[j] > 0 ? 6 : 0);
       if (c < f[j]) { f[j] = c; push(j, c); }
     }
   }
@@ -214,7 +231,7 @@ function tryGame(seed, diff) {
   const S = {
     seed, r: seed | 0, diff, t: 0, tick: 0,
     ter: new Uint8Array(N), org: new Float32Array(N), org0: null, ore: new Float32Array(N), hot: new Float32Array(N),
-    m: new Float32Array(N), o: new Uint8Array(N), d: new Float32Array(N), b: new Int32Array(N).fill(-1), s: new Uint8Array(N),
+    m: new Float32Array(N), o: new Uint8Array(N), d: new Float32Array(N), b: new Int32Array(N).fill(-1), s: new Uint8Array(N), raid: new Uint8Array(N), bane: new Float32Array(N), baneBy: new Uint8Array(N), gnawed: {},
     buildings: [], nextB: 1, minds: [null], fauna: [], nests: [], quakes: [], shots: [], pieces: [], roots: [], husks: [], offers: [],
     ev: [], over: null, land: 0, quakeIn: DIFF[diff].quake * 1.25, woken: 0,
   };
@@ -296,7 +313,7 @@ function tryGame(seed, diff) {
 const LESSON = { nuc: [37, 36], coral: [47, 31], ore: [46, 42], vent: [37, 44], gap: [59, 36], far: [68, 36], grove: [81, 36] };
 function newLesson() {
   const S = tryGame(5, 'calm') || newGame(5, 'calm'); S.seed = 5; S.lesson = true; scent = null;
-  for (const f of ['ter', 'org', 'ore', 'hot', 'm', 'o', 'd', 's']) S[f].fill(0);
+  for (const f of ['ter', 'org', 'ore', 'hot', 'm', 'o', 'd', 's', 'raid', 'bane']) S[f].fill(0);
   S.b.fill(-1); S.ter.fill(ROCK); S.land = 0; S.quakeIn = 1e9; S.grace = 25;
   for (const f of ['buildings', 'nests', 'husks', 'fauna']) S[f] = [];
   S.minds[2] = null;
@@ -338,13 +355,13 @@ function removeBuilding(S, id) {
 const count = (S, k, type) => S.buildings.reduce((n, b) => n + (b.owner === k && b.type === type && b.prog >= 1 && !(S.d[b.i] > 0)), 0);
 const maxPulls = (S, k) => Math.min(8, 2 + (S.minds[k].mem.crown || 0) + count(S, k, 'ganglion') + (S.minds[k].tech.choir ? 1 : 0) + (S.minds[k].listen || 0));
 
-function makePull(S, k, x, y) {
+function makePull(S, k, x, y, strain) {
   const M = S.minds[k]; x |= 0; y |= 0;
-  if (!inside(x, y) || S.ter[y * W + x] === ROCK) return { err: 'Tar cannot climb rock.' };
+  if (!inside(x, y) || (S.ter[y * W + x] === ROCK && !(strain === ACID && soft(y * W + x)))) return { err: strain === ACID ? 'Not even Acid eats the rim of the map.' : 'Tar cannot climb rock. Acid can eat through it.' };
   const src = [];
   for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++)
     if (dx * dx + dy * dy <= 5 && inside(x + dx, y + dy)) src.push([(y + dy) * W + x + dx, Math.hypot(dx, dy) * 0.3]); // the pool slopes gently to its middle
-  const p = { x, y, t: S.t, fill: 0, f: distField(S, src, M.tech.film ? 1 : 2.2) };
+  S.melt = strain === ACID; const p = { x, y, t: S.t, fill: 0, strain: strain || 0, f: distField(S, src, M.tech.film ? 1 : 2.2) }; delete S.melt;
   const nuc = getB(S, M.nuc); p.ref = Math.min(200, Math.max(6, nuc ? p.f[nuc.i] : 6)); // how far the nucleus is from it
   return p;
 }
@@ -355,7 +372,7 @@ function nextMove(S, k) {
 }
 // strain = what the tar around the pull turns into: nothing, unless it is asked for
 function setPull(S, k, x, y, strain) {
-  const p = makePull(S, k, x, y); if (p.err) return p; p.strain = strain || 0;
+  const p = makePull(S, k, x, y, strain); if (p.err) return p;
   const P = S.minds[k].pulls, n = nextMove(S, k);
   if (n >= 0) p.n = P.splice(n, 1)[0].n; else { p.n = 1; while (P.some(q => q.n === p.n)) p.n++; }
   P.push(p);
@@ -363,10 +380,13 @@ function setPull(S, k, x, y, strain) {
   return { ok: true, moved: n >= 0 ? p.n : 0 };
 }
 function movePull(S, k, n, x, y) {
-  const P = S.minds[k].pulls, p = makePull(S, k, x, y); if (p.err || !P[n]) return p;
-  p.n = P[n].n; p.strain = P[n].strain || 0; P[n] = p; return { ok: true };
+  const P = S.minds[k].pulls, p = makePull(S, k, x, y, P[n] && P[n].strain); if (p.err || !P[n]) return p;
+  p.n = P[n].n; P[n] = p; return { ok: true };
 }
-function setStrain(S, k, n, strain) { const p = S.minds[k].pulls[n]; if (!p || !STRAINS[strain]) return { err: 'No such pull.' }; p.strain = strain; return { ok: true }; }
+function setStrain(S, k, n, strain) {
+  const P = S.minds[k].pulls, was = P[n]; if (!was || !STRAINS[strain]) return { err: 'No such pull.' };
+  const p = makePull(S, k, was.x, was.y, strain); if (p.err) return p; P[n] = Object.assign(p, { n: was.n, t: was.t, fill: was.fill, urgent: was.urgent }); return { ok: true };
+}
 function clearPull(S, k, n) { S.minds[k].pulls.splice(n, 1); }
 // The way tar takes from the nucleus to a pull, for drawing.
 function route(S, k, p) {
@@ -456,11 +476,11 @@ function cut(S, k, x0, y0, x1, y1) {
 // A pull into a piece you have just cut off would drag you straight back into it, so those let go.
 function letGo(S, k) {
   connect(S); const M = S.minds[k], was = M.pulls.length;
-  M.pulls = M.pulls.filter(p => !reaches(S, k, p));
+  M.pulls = M.pulls.filter(p => S.raid[p.y * W + p.x] || !reaches(S, k, p));
   if (M.loose) { S.apart = S.apart || new Uint8Array(N); for (let i = 0; i < N; i++) if (S.o[i] === k && S.d[i] > 0) S.apart[i] = 1; }
   return was - M.pulls.length;
 }
-const reaches = (S, k, p) => route(S, k, p).some(i => S.o[i] === k && S.d[i] > 0);
+const reaches = (S, k, p) => route(S, k, p).some(i => S.o[i] === k && S.d[i] > 0 && !S.raid[i]);
 // Is this pull on a severed piece, or right beside it? One that only passes by does not count.
 function fetches(S, k, p) {
   for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if (inside(p.x + x, p.y + y)) { const i = (p.y + y) * W + p.x + x; if (S.o[i] === k && S.d[i] > 0) return true; }
@@ -478,8 +498,10 @@ function keepOpen(S) {
   }
   if (!any) S.apart = null;
 }
+const blight = (S, i, k) => { S.bane[i] = T.BANE; S.baneBy[i] = k; S.baned = true; };
 function kill(S, i) {
-  S.o[i] = 0; S.m[i] = 0; S.d[i] = 0; S.s[i] = 0;
+  if (S.s[i] === ACID && S.o[i] && S.minds[S.o[i]].form === 'blight') blight(S, i, S.o[i]);
+  S.o[i] = 0; S.m[i] = 0; S.d[i] = 0; S.s[i] = 0; S.raid[i] = 0;
   if (S.b[i] >= 0) removeBuilding(S, S.b[i]);
 }
 
@@ -502,26 +524,84 @@ function aura(S) {
     b.food = food;
   }
   // Crust and Quick work through the same numbers as organs do, so whatever asks how hard tar is to hurt gets one answer
-  for (let i = 0; i < N; i++) if (S.s[i] && S.o[i]) { const q = STRAINS[S.s[i]]; flowMul[i] *= q.flow; if (q.def < 1) defMul[i] = Math.max(0.2, defMul[i] * q.def); }
+  for (let i = 0; i < N; i++) if (S.s[i] && S.o[i]) { const q = STRAINS[S.s[i]]; flowMul[i] *= q.flow; if (q.def < 1) defMul[i] = Math.max(0.08, defMul[i] * q.def); }
 }
 
 /* ---------- strains ---------- */
 const floorOf = M => Math.max(T.SPARE, M.hold || 0); // rivals keep some back for dearer things
 function pay(M) { if (M.min - T.STRAIN < floorOf(M)) return false; M.min -= T.STRAIN; M.gain.min -= T.STRAIN; M.strained = (M.strained || 0) + 1; return true; }
 // Each pull with a strain turns the tar around it, nearest first, for as long as there is mineral to spare.
+function turnCell(S, M, i, strain) { if (!pay(M)) return false; S.s[i] = strain; const t = M.turned2 = M.turned2 || [0, 0, 0, 0]; t[strain]++; return true; }
 function turn(S) {
   if (S.tick % 5) return;
   for (const M of S.minds) if (M && M.alive) for (const p of M.pulls) {
     if (!p.strain) continue;
-    const near = [];
-    for (let y = -T.TURN_R; y <= T.TURN_R; y++) for (let x = -T.TURN_R; x <= T.TURN_R; x++) if (inside(p.x + x, p.y + y)) {
-      const i = (p.y + y) * W + p.x + x; if (S.o[i] !== M.id || S.d[i] > 0 || S.s[i] === p.strain || p.f[i] > T.TURN_R) continue;
+    const near = [], r = STRAINS[p.strain].reach, nuc = getB(S, M.nuc);
+    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (inside(p.x + x, p.y + y)) {
+      const i = (p.y + y) * W + p.x + x; if (S.o[i] !== M.id || S.d[i] > 0 || S.s[i] === p.strain || p.f[i] > r) continue;
+      if (p.strain === CRUST && Math.hypot(X(i) - nuc.x, Y(i) - nuc.y) < 3.5) continue; // a nucleus walled in would choke
       if (M.pulls.some(q => q !== p && q.strain && q.strain !== p.strain && q.f[i] <= p.f[i])) continue; // that one is another pull's to turn
       near.push(i);
     }
     near.sort((a, b) => p.f[a] - p.f[b] || a - b);
-    for (const i of near.slice(0, T.TURN * DT * 5)) { if (!pay(M)) break; S.s[i] = p.strain; }
+    for (const i of near.slice(0, T.TURN * DT * 5)) if (!turnCell(S, M, i, p.strain)) break;
+    if (p.strain === ACID) gnaw(S, M, p);
   }
+  forms(S);
+}
+// Acid beside rock, where its pull leads on into the rock, eats it away. Twice a second.
+function gnaw(S, M, p) {
+  const { o, d, s, ter } = S; let fell = false;
+  for (let i = 0; i < N; i++) {
+    if (o[i] !== M.id || d[i] > 0) continue;
+    let j = -1; for (let e = 0; e < 4; e++) { const q = NB4[i * 4 + e]; if (q >= 0 && p.f[q] < p.f[j < 0 ? i : j]) j = q; }
+    if (j < 0 || ter[j] !== ROCK || !soft(j) || S.m[i] < T.KEEP) continue;
+    if (s[i] !== ACID && !turnCell(S, M, i, ACID)) continue;
+    if ((S.gnawed[j] = (S.gnawed[j] || 0) + 5 * DT) < T.GNAW) continue;
+    delete S.gnawed[j]; ter[j] = GROUND; S.org[j] = S.ore[j] = 0; S.land++; fell = true;
+    if (!M.bored) { M.bored = true; if (M.id === 1) S.ev.push({ k: 'bored', x: X(j), y: Y(j) }); }
+  }
+  if (fell) S.opened = true;
+  if (S.opened && S.tick % 20 === 0) { S.opened = false; for (const q of S.minds) if (q && q.alive) repath(S, q.id); } // the others can use the way too
+}
+function forms(S) { // twice a second
+  const { s, o, m, org, ter, bane } = S, any = S.minds.some(M => M && M.alive && M.form);
+  if (!any && !S.baned) return; S.baned = false;
+  for (let i = 0; i < N; i++) {
+    if (bane[i] > 0) {
+      S.baned = true; bane[i] -= 5 * DT; const k = o[i];
+      if (k && k !== S.baneBy[i] && !(S.minds[k].line === S.minds[S.baneBy[i]]?.line && (S.minds[k].close || S.minds[S.baneBy[i]].close))) { const nuc = S.b[i] >= 0 && S.b[i] === S.minds[k].nuc; m[i] -= 0.15 * defMul[i]; if (m[i] < T.MIN) { if (nuc) m[i] = T.MIN; else kill(S, i); } }
+    }
+    if (s[i] === CRUST && o[i] && S.minds[o[i]].form === 'reef') {
+      if (org[i] < 6) org[i] += 0.01; const j = NB4[i * 4 + rint(S, 4)]; if (j >= 0 && !o[j] && ter[j] === GROUND && !S.ore[j] && org[j] < 8) org[j] += 0.06;
+    }
+  }
+}
+const ripe = (M, strain) => ((M.turned2 || [])[strain] || 0) >= T.RIPE;
+function canEvolve(S, k, id) {
+  const M = S.minds[k], F = FORMS[id]; if (!F) return 'No such form';
+  if (M.form) return M.form === id ? 'Yours' : 'Closed to you';
+  if (!ripe(M, F.strain)) return `Turn ${T.RIPE} cells into ${STRAINS[F.strain].name} first`;
+  if (S.t < T.EVOLVE_AT) return 'Too early';
+  if (M.min < T.EVOLVE) return 'Too costly';
+  return null;
+}
+function evolve(S, k, id) {
+  const err = canEvolve(S, k, id); if (err) return { err };
+  const M = S.minds[k]; M.min -= T.EVOLVE; M.form = id; const n = getB(S, M.nuc); S.ev.push({ k: 'evolved', who: k, name: M.name, id, x: n.x, y: n.y }); return { ok: true };
+}
+// Raiders of a Mimic trade places with the tar in their way until a nucleus is near
+const hidden = (S, i) => { if (!S.raid[i] || S.minds[S.o[i]].form !== 'mimic') return false; for (const M of S.minds) if (M && M.alive && M.id !== S.o[i]) { const n = getB(S, M.nuc); if (n && Math.hypot(n.x - X(i), n.y - Y(i)) <= 4) return false; } return true; };
+function slip(S) {
+  if (S.tick % 2 || !S.minds.some(M => M && M.alive && M.form === 'mimic')) return;
+  const { o, m, d, s, raid } = S, go = [];
+  for (let i = 0; i < N; i++) if (raid[i] && S.b[i] < 0 && hidden(S, i)) {
+    const P = S.minds[o[i]].pulls; let j = -1, p = null; for (const q of P) if (!p || q.f[i] < p.f[i]) p = q; if (!p) continue;
+    for (let e = 0; e < 4; e++) { const q = NB4[i * 4 + e]; if (q >= 0 && o[q] && o[q] !== o[i] && S.b[q] < 0 && p.f[q] < p.f[j < 0 ? i : j]) j = q; }
+    if (j >= 0) go.push([p.f[i], i, j, o[i]]);
+  }
+  go.sort((a, b) => a[0] - b[0]);
+  for (const [, i, j, k] of go) if (o[i] === k && o[j] && o[j] !== k) for (const a of [o, m, d, s, raid]) { const q = a[i]; a[i] = a[j]; a[j] = q; }
 }
 
 /* ---------- one step ---------- */
@@ -533,7 +613,7 @@ function step(S) {
   S.t += DT; S.tick++;
   if (S.tick % 5 === 0) aura(S);
   for (const M of S.minds) if (M) M.gain = { mass: 0, min: 0, heat: 0 };
-  feed(S); eat(S); turn(S); flow(S); dry(S); fight(S); fauna(S); if (S.town) town.step(S); if (S.over) return; quakes(S); facilities(S); connect(S);
+  feed(S); eat(S); turn(S); slip(S); flow(S); dry(S); fight(S); fauna(S); if (S.town) town.step(S); if (S.over) return; quakes(S); facilities(S); connect(S);
   for (const M of S.minds) if (M && M.alive) {
     for (const r of ['mass', 'min', 'heat']) M.rate[r] += (M.gain[r] / DT - M.rate[r]) * 0.04;
     if (M.ai) { M.think -= DT; if (M.think <= 0) { M.think = 2.5 + rnd(S); think(S, M.id); } }
@@ -596,7 +676,7 @@ function feed(S) {
 }
 
 function flow(S) {
-  const { m, o, ter, hot, minds, d, wall } = S;
+  const { m, o, ter, hot, minds, d, wall, raid } = S;
   delta.fill(0); claim.fill(0); keepOpen(S);
   const drop = [0, 0, 0, 0], share = [0, 0, 0, 0, 0, 0, 0, 0];
   // a pull whose pool is already deep lets spare tar move on to the others
@@ -617,11 +697,11 @@ function flow(S) {
     // settle toward level with own neighbours
     for (let e = 0; e < 4; e += 2) {
       const j = NB4[i * 4 + e];
-      if (j >= 0 && o[j] === k) { const q = (m[i] - m[j]) * T.DIFFUSE * DT; delta[i] -= q; delta[j] += q; }
+      if (j >= 0 && o[j] === k && S.s[i] !== CRUST && S.s[j] !== CRUST) { const q = (m[i] - m[j]) * T.DIFFUSE * DT; delta[i] -= q; delta[j] += q; }
     }
-    if (d[i] > 0) continue;
+    if (d[i] > 0 && !raid[i]) continue; // a piece cut loose cannot hear you, unless it is Quick
     const L = lanes[k], np = L.n;
-    let spare = m[i] - T.KEEP;
+    let spare = m[i] - (raid[i] ? 0.1 : T.KEEP); // raiders leave nothing behind
     if (bld[i] >= 0 && bld[i] === L.nuc) spare -= 3;
     if (np && spare > 0) {
       const rate = Math.min(0.8, T.FLOW * DT * flowMul[i] * L.a * L.b * L.c);
@@ -634,7 +714,7 @@ function flow(S) {
         let sum = 0;
         for (let e = 0; e < 4; e++) {
           const j = NB4[i * 4 + e]; drop[e] = 0;
-          if (j < 0 || ter[j] === ROCK || (wall && wall[j] > 0) || hot[j] > 0 || (o[j] && o[j] !== k) || shut[j] === k) continue;
+          if (j < 0 || ter[j] === ROCK || (wall && wall[j] > 0) || hot[j] > 0 || (o[j] && o[j] !== k) || (shut[j] === k && !raid[i])) continue;
           if (f[j] < fi && (o[j] || !claim[j] || claim[j] === k)) { drop[e] = fi - f[j]; sum += drop[e]; }
         }
         if (!sum) continue;
@@ -644,7 +724,7 @@ function flow(S) {
           if (o[j] === k) q *= Math.max(0, 1 - m[j] / T.CAP);
           else { // creeping onto bare ground takes a real push
             if (spare < 0.8 || rnd(S) > 0.55) continue;
-            q = Math.max(q, 0.6); spare -= q; claim[j] = k; kind[j] = S.s[i];
+            q = Math.max(q, 0.6); spare -= q; claim[j] = k; kind[j] = raid[i] ? 8 : S.s[i];
           }
           delta[i] -= q; delta[j] += q;
         }
@@ -658,7 +738,7 @@ function flow(S) {
     }
   }
   for (let i = 0; i < N; i++) {
-    if (!o[i] && claim[i] && delta[i] >= T.MIN) { o[i] = claim[i]; d[i] = 0; S.s[i] = kind[i] && pay(minds[claim[i]]) ? kind[i] : 0; } // a strain spreads as itself while you can pay for it
+    if (!o[i] && claim[i] && delta[i] >= T.MIN) { o[i] = claim[i]; d[i] = 0; S.s[i] = kind[i] === 8 ? QUICK : kind[i] > CRUST && pay(minds[claim[i]]) ? kind[i] : 0; raid[i] = kind[i] === 8 ? 1 : 0; } // Acid and Quick spread as themselves while you can pay for it
     if (o[i]) m[i] = Math.min(14, m[i] + delta[i]);
   }
 }
@@ -672,6 +752,7 @@ function dry(S) {
     const M = minds[k], film = M.tech.film;
     let q = e * T.DRY * (film ? 0.4 : 1);
     if (ter[i] === BRINE && !film) q = (e + 0.5) * T.DRY * T.BRINE_DRY;
+    if (s[i] === CRUST) continue; // set hard, it neither dries nor burns itself up
     if (s[i] === ACID) q = q * STRAINS[ACID].edge + STRAINS[ACID].dry * m[i];
     q = (q + T.BURN * Math.max(0, m[i] - T.FIRM) ** 2) * DT; m[i] -= q; M.gain.mass -= q;
     if (m[i] < T.MIN) { if (S.b[i] >= 0 && S.b[i] === M.nuc) m[i] = T.MIN; else kill(S, i); }
@@ -679,7 +760,7 @@ function dry(S) {
 }
 
 function fight(S) {
-  const { m, o, minds, d, s } = S;
+  const { m, o, minds, d, s, raid } = S, sly = minds.some(M => M && M.alive && M.form === 'mimic');
   hurt.fill(0); fed.fill(0); foe.fill(0); foeP.fill(0);
   let any = false;
   for (let i = 0; i < N; i++) {
@@ -687,12 +768,13 @@ function fight(S) {
     for (let e = 0; e < 4; e++) {
       const j = NB4[i * 4 + e]; if (j < 0 || !o[j] || o[j] === k) continue;
       const M = minds[k]; if ((k === 1 && minds[o[j]].close) || (o[j] === 1 && M.close)) continue;
+      if (sly && ((raid[i] && hidden(S, i)) || (raid[j] && hidden(S, j)))) continue;
       any = true;
-      let p = m[i] * T.BITE * DT * (k === 1 && minds[o[j]].line === 1 ? T.RECALL : 1) * (M.tech.caustic ? 1.45 : 1) * (1 + 0.2 * (M.mem.blood || 0)) * (d[i] > 0 ? 0.5 : 1) * STRAINS[s[i]].bite;
+      let p = m[i] * T.BITE * DT * (k === 1 && minds[o[j]].line === 1 ? T.RECALL : 1) * (M.tech.caustic ? 1.45 : 1) * (1 + 0.2 * (M.mem.blood || 0)) * (d[i] > 0 && !raid[i] ? 0.5 : 1) * STRAINS[s[i]].bite;
       // tar that is being pulled forward hits harder
       for (const pl of M.pulls) if (pl.f[j] < pl.f[i] || pl.f[i] <= POOL) { p *= 1.7; break; }
       did(M, 'blood', p); const q = p * defMul[j] * (minds[o[j]].tech.basalt ? 0.75 : 1); hurt[j] += q;
-      if (s[i] === ACID) fed[i] += q * STRAINS[ACID].feeds;
+      if (s[i] === ACID || (raid[i] && M.form === 'pack')) fed[i] += q * STRAINS[ACID].feeds;
       if (p > foeP[j]) { foeP[j] = p; foe[j] = k; }
     }
   }
@@ -712,13 +794,16 @@ function fight(S) {
     let from = -1; // the deepest attacker flows in
     for (let e = 0; e < 4; e++) { const i = NB4[j * 4 + e]; if (i >= 0 && o[i] === by && (from < 0 || m[i] > m[from])) from = i; }
     if (from < 0) { kill(S, j); continue; }
-    const q = m[from] * 0.4; m[from] -= q; m[j] = Math.max(T.MIN * 1.5, q); o[j] = by; d[j] = 0; s[j] = s[from] && pay(minds[by]) ? s[from] : 0;
-    if (b) { b.owner = by; if (by === 1 || was === 1) S.ev.push({ k: 'taken', type: b.type, by, was, x: b.x, y: b.y }); }
+    const q = m[from] * 0.4; m[from] -= q; m[j] = Math.max(T.MIN * 1.5, q); o[j] = by; d[j] = 0; if (s[j] === ACID && minds[was].form === 'blight') blight(S, j, was);
+    s[j] = raid[from] ? QUICK : s[from] > CRUST && pay(minds[by]) ? s[from] : 0; raid[j] = raid[from]; if (raid[from]) d[j] = d[from];
+    if (b && s[from] === ACID && minds[by].form === 'sapper') {
+      const M = minds[by], got = FACILITIES[b.type].min * 3; removeBuilding(S, b.id); M.min += got; M.heat += 25; if (by === 1 || was === 1) S.ev.push({ k: 'digested', type: b.type, by, was, got, x: b.x, y: b.y });
+    } else if (b) { b.owner = by; if (by === 1 || was === 1) S.ev.push({ k: 'taken', type: b.type, by, was, x: b.x, y: b.y }); }
   }
   if (S.fell) succeed(S);
 }
 
-function repath(S, k) { const P = S.minds[k].pulls; P.forEach((p, n) => { P[n] = Object.assign(p, { f: makePull(S, k, p.x, p.y).f }); }); }
+function repath(S, k) { const P = S.minds[k].pulls; P.forEach((p, n) => { P[n] = Object.assign(p, { f: makePull(S, k, p.x, p.y, p.strain).f || p.f }); }); }
 
 // A mind whose nucleus falls is folded into whoever took it.
 function absorb(S, was, by) {
@@ -726,7 +811,7 @@ function absorb(S, was, by) {
   const x = nuc.x, y = nuc.y;
   removeBuilding(S, A.nuc);
   let cells = 0;
-  for (let i = 0; i < N; i++) if (S.o[i] === was) { S.o[i] = by; S.d[i] = 0; cells++; }
+  for (let i = 0; i < N; i++) if (S.o[i] === was) { S.o[i] = by; S.d[i] = 0; S.raid[i] = 0; cells++; }
   for (const b of S.buildings) if (b.owner === was) b.owner = by;
   B.min += A.min * 0.7; B.heat += A.heat * 0.7;
   const taught = Object.keys(A.tech).filter(id => !B.tech[id]); // you become what it learned
@@ -736,6 +821,7 @@ function absorb(S, was, by) {
   // only kin can be read: what your own lost piece lived through becomes yours
   const lived = A.line === B.line && was !== B.line ? Object.keys(A.own).filter(id => (B.mem[id] || 0) < 3) : [];
   for (const id of lived) { B.mem[id] = (B.mem[id] || 0) + 1; B.min += HOME.min; B.heat += HOME.heat; if (B.parent) B.own[id] = true; }
+  for (let i = 0; i < N; i++) if (S.raid[i] && S.o[i] === by) S.d[i] = 0; // raiders who take a nucleus start afresh with what they took
   did(B, 'crown', 1);
   A.alive = false; A.pulls = []; A.research = null; A.cells = A.mass = 0;
   S.ev.push({ k: 'absorbed', who: was, name: A.name, by, byName: B.name, cells, taught, lived, x, y });
@@ -945,7 +1031,7 @@ function connect(S) {
     queue[tail++] = nuc.i; mark[nuc.i] = 1;
     const flood = () => {
       while (head < tail) {
-        const i = queue[head++]; d[i] = 0; M.cells++; M.mass += m[i];
+        const i = queue[head++]; d[i] = 0; S.raid[i] = 0; M.cells++; M.mass += m[i];
         for (let e = 0; e < 8; e++) { const j = NB8[i * 8 + e]; if (j >= 0 && !mark[j] && o[j] === M.id) { mark[j] = 1; queue[tail++] = j; } }
       }
     };
@@ -966,20 +1052,21 @@ function connect(S) {
   const old = S.pieces; S.pieces = [];
   for (let s = 0; s < N; s++) {
     const k = o[s]; if (!k || mark[s]) continue;
-    const cells = [s]; mark[s] = 1; let mass = 0, age = 0, sx = 0, sy = 0, gang = false; const organs = [];
+    const cells = [s]; mark[s] = 1; let mass = 0, age = 0, sx = 0, sy = 0, gang = false; const kinds = [0, 0, 0, 0]; const organs = [];
     for (let h = 0; h < cells.length; h++) {
-      const i = cells[h]; mass += m[i]; sx += X(i); sy += Y(i); if (d[i] > age) age = d[i];
+      const i = cells[h]; mass += m[i]; kinds[S.s[i]]++; sx += X(i); sy += Y(i); if (d[i] > age) age = d[i];
       if (S.b[i] >= 0) { const b = getB(S, S.b[i]); organs.push(b.type); if (b.type === 'ganglion' && b.prog >= 1) gang = true; }
       for (let e = 0; e < 8; e++) { const j = NB8[i * 8 + e]; if (j >= 0 && !mark[j] && o[j] === k) { mark[j] = 1; cells.push(j); } }
     }
     const M = S.minds[k], fresh = age === 0;
     const pace = M.calm ? 0.5 : 1; age += DT * pace;
-    for (const i of cells) d[i] = age;
+    const raid = kinds[QUICK] >= cells.length * 0.6, held = M.form === 'bastion' && kinds[CRUST] >= cells.length * 0.5; if (held) age = DT;
+    for (const i of cells) { d[i] = age; S.raid[i] = raid ? 1 : 0; }
     M.loose += cells.length;
-    const grace = (S.grace || DIFF[S.diff].grace) + (gang ? 20 : 0) + (M.tech.choir ? 10 : 0) + 6 * (M.mem.scar || 0);
-    const p = { owner: k, n: cells.length, mass, left: (grace - age) / pace, grace: grace / pace, x: sx / cells.length + 0.5, y: sy / cells.length + 0.5, cell: cells[0], temper: temperOf(organs) };
+    const grace = (raid ? T.RAID * (M.form === 'pack' ? 2.5 : 1) : S.grace || DIFF[S.diff].grace) + (gang ? 20 : 0) + (M.tech.choir ? 10 : 0) + 6 * (M.mem.scar || 0);
+    const p = { owner: k, n: cells.length, mass, left: (grace - age) / pace, grace: grace / pace, x: sx / cells.length + 0.5, y: sy / cells.length + 0.5, cell: cells[0], temper: temperOf(organs), raid, held };
     if (cells.length < T.WISP) { if (age > 4) for (const i of cells) kill(S, i); continue; }
-    if (fresh && k === 1) S.ev.push({ k: 'severed', n: p.n, x: p.x, y: p.y });
+    if (fresh && k === 1 && !held) S.ev.push({ k: raid ? 'raiders' : 'severed', n: p.n, x: p.x, y: p.y });
     if (age >= grace && wake(S, k, cells, mass)) continue;
     S.pieces.push(p);
   }
@@ -1008,7 +1095,7 @@ function wake(S, k, cells, mass) {
   // it knows what you knew, and sets about growing one thing you turned down
   const spurned = Object.keys(P.tech).map(t => OTHER[t]).filter(t => !P.tech[t]);
   if (spurned.length) M.research = { id: pick(S, spurned), t: 0, time: CONTRARY };
-  for (const i of cells) { S.o[i] = id; S.d[i] = 0; S.m[i] += Math.min(1.5, 45 / cells.length); }
+  for (const i of cells) { S.o[i] = id; S.d[i] = S.raid[i] = 0; S.m[i] += Math.min(1.5, 45 / cells.length); }
   for (const b of S.buildings) if (S.o[b.i] === id) { b.owner = id; b.stoke = false; }
   if (S.b[seat] >= 0) seat = cells.find(i => S.b[i] < 0) ?? seat;
   placeNucleus(S, id, seat);
@@ -1041,24 +1128,46 @@ function weakLinks(S, k, least) {
 }
 
 /* ---------- rival minds ---------- */
-// What a rival turns its tar into. It strikes with Acid and shields its nucleus with Crust; its temper decides the rest.
-// It only does so with mineral to spare, and keeps M.hold back.
+// What a rival makes of its mineral. Its temper leans to one strain, and it evolves that one when it can.
+const LEAN = { hungry: QUICK, vengeful: ACID, cunning: QUICK, patient: CRUST }, WAYS = { [CRUST]: ['reef', 'bastion'], [ACID]: ['sapper', 'blight'], [QUICK]: ['pack', 'mimic'] };
 function taste(S, k, what) {
-  const M = S.minds[k], t = M.temper || 'hungry'; if (S.lesson || M.min < floorOf(M) + 190) return 0;
-  return what === 'guard' ? CRUST : what === 'strike' ? (t === 'patient' ? CRUST : ACID) : what === 'feed' && (t === 'hungry' || t === 'cunning') ? QUICK : 0;
+  const M = S.minds[k], lean = LEAN[M.temper || 'hungry']; if (S.lesson || S.town || M.min < floorOf(M) + 190) return 0;
+  return what === 'wall' ? CRUST : what === 'strike' ? (lean === CRUST ? ACID : lean) : what === 'feed' && lean === QUICK && !ripe(M, QUICK) ? QUICK : 0;
+}
+function plan(S, k, F) {
+  const M = S.minds[k]; if (S.lesson || S.town) return;
+  const best = [CRUST, ACID, QUICK].filter(q => ripe(M, q)).sort((a, b) => M.turned2[b] - M.turned2[a])[0];
+  M.hold = !M.form && best && S.t > 240 ? T.EVOLVE + 50 : 0; // saves up for it
+  if (!M.form && best) evolve(S, k, pick(S, WAYS[best]));
+  // send raiders: a full pool of Quick within reach of somebody's nucleus is let go, and pulled onto it
+  const foes = S.minds.filter(E => E && E.alive && E.id !== k && !atPeace(S, M, E) && (S.t > DIFF[S.diff].truce || M.parent || E.parent));
+  if (!foes.length || M.cells < 250 || S.pieces.some(p => p.owner === k && p.raid) || S.t - (M.sent || 0) < 60) return;
+  for (const p of M.pulls) { if (p.fill < 0.8 || S.s[p.y * W + p.x] !== QUICK) continue;
+    const e = foes.map(E => getB(S, E.nuc)).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0]; if (Math.hypot(e.x - p.x, e.y - p.y) > 32) continue;
+    if (release(S, k, p.x, p.y).ok) { M.sent = S.t; M.pulls = M.pulls.filter(q => q !== p); setPull(S, k, e.x, e.y); const q = M.pulls[M.pulls.length - 1]; q.urgent = true; q.raid = true; return; }
+  }
+}
+// Cuts loose the Quick around a spot, so that it can travel on its own
+function release(S, k, x, y) {
+  const nuc = getB(S, S.minds[k].nuc), body = [], ring = [];
+  for (let b = -7; b <= 7; b++) for (let a = -7; a <= 7; a++) { const r = Math.hypot(a, b); if (r > 6.3 || !inside(x + a, y + b)) continue; const i = (y + b) * W + x + a; if (S.o[i] !== k || S.d[i] > 0) continue; (r > 5 ? ring : body).push(i); }
+  if (body.length < 20 || body.filter(i => S.s[i] === QUICK).length < body.length * 0.7) return { err: 'There is not enough Quick here. Pull Quick here until the pool is full.' };
+  if (Math.hypot(nuc.x - x, nuc.y - y) < 8) return { err: 'Too close to your nucleus.' };
+  for (const i of ring) if (S.b[i] < 0) { S.m[S.o[i] === k ? body[i % body.length] : i] += S.m[i] * 0.5; kill(S, i); S.hot[i] = Math.max(S.hot[i], 1.5); }
+  letGo(S, k); return { ok: true, n: body.length };
 }
 const atPeace = (S, A, B) => A.line === B.line && [A, B].some(M => M.parent && M.temper !== 'vengeful' && S.t - M.born < YOUNG);
 function think(S, k) {
   const M = S.minds[k], { o, m, ter, org, ore } = S, nuc = getB(S, M.nuc); if (!nuc) return;
   const src = []; for (let i = 0; i < N; i++) if (o[i] === k && !(S.d[i] > 0)) src.push([i, 0]);
   const F = distField(S, src, 2, 60), temper = TEMPERS[M.temper] || TEMPERS.hungry;
-  M.pulls = M.pulls.filter(p => S.t - p.t < 11 && !(o[p.y * W + p.x] === k && m[p.y * W + p.x] > 3));
+  M.pulls = M.pulls.filter(p => S.t - p.t < (p.raid ? 30 : 11) && !(o[p.y * W + p.x] === k && m[p.y * W + p.x] > 3));
   const max = maxPulls(S, k), aims = [];
 
   const near = q => (q === 1 ? M.close : k === 1 && S.minds[q].close); // your own young pieces, and you to them
 
   // rescue its own severed pieces first: rivals know the rule too
-  for (const p of S.pieces) if (p.owner === k && p.n > 8 && F[p.cell] < 14) aims.push({ s: 9, i: p.cell });
+  for (const p of S.pieces) if (p.owner === k && p.n > 8 && !p.raid && !p.held && F[p.cell] < 14) aims.push({ s: 9, i: p.cell });
   // defend the nucleus
   for (let y = -7; y <= 7; y++) for (let x = -7; x <= 7; x++) if (inside(nuc.x + x, nuc.y + y)) {
     const j = (nuc.y + y) * W + nuc.x + x;
@@ -1078,6 +1187,9 @@ function think(S, k) {
     if (aim < 0) for (let i = 0; i < N; i++) if (o[i] === E.id && F[i] + m[i] < bd) { bd = F[i] + m[i]; aim = i; }
     if (aim >= 0) aims.push({ s: 3 + (E.id === M.parent ? 1 : 0) + Math.min(2, odds / 8), i: aim });
   }
+  // outweighed, a patient mind walls off the nearest front
+  const over = S.minds.find(E => E && E.alive && E.id !== k && !atPeace(S, M, E) && E.mass > M.mass * 1.15);
+  if (over && LEAN[M.temper] === CRUST && inner.taste(S, k, 'wall')) { let at = -1, bd = 1e9; for (let n = 0; n < 400; n++) { const i = src[rint(S, src.length)][0]; if (S.s[i] === CRUST || Math.hypot(X(i) - nuc.x, Y(i) - nuc.y) < 8) continue; const e = getB(S, over.nuc), q = Math.hypot(X(i) - e.x, Y(i) - e.y); if (q < bd) { bd = q; at = i; } } if (at >= 0) aims.push({ s: 5, i: at, wall: true }); }
   if (S.town && M.mass > 110) { const i = town.target(S, F); if (i >= 0) aims.push({ s: 3.2, i }); } // it hates what you hated
   // a beaten mind in reach gets everything, so that games end
   const prey = !S.lesson && S.minds.find(E => E && E.alive && E.id !== k && !atPeace(S, M, E) && E.cells < 200 && M.mass > E.mass * 6 && F[getB(S, E.nuc).i] < 40 && (S.t > DIFF[S.diff].truce || M.parent || E.parent));
@@ -1103,9 +1215,10 @@ function think(S, k) {
     const urgent = a.s >= 3;
     if (M.pulls.some(p => Math.hypot(p.x - X(a.i), p.y - Y(a.i)) < 6)) continue;
     if (M.pulls.length >= max) { if (!urgent) break; if (M.pulls.some(p => p.urgent)) break; M.pulls.shift(); }
-    if (setPull(S, k, X(a.i), Y(a.i), a.s === 9 ? 0 : inner.taste(S, k, a.s === 8 ? 'guard' : urgent ? 'strike' : 'feed')).ok) M.pulls[M.pulls.length - 1].urgent = urgent;
+    if (setPull(S, k, X(a.i), Y(a.i), a.s === 9 ? 0 : inner.taste(S, k, a.wall ? 'wall' : a.s === 8 ? 'guard' : urgent ? 'strike' : 'feed')).ok) M.pulls[M.pulls.length - 1].urgent = urgent;
     if (M.pulls.length >= max && !urgent) break;
   }
+  plan(S, k, F);
   // grow organs
   const have = t => S.buildings.reduce((n, b) => n + (b.owner === k && b.type === t), 0);
   const size = M.cells;
@@ -1145,14 +1258,14 @@ function judge(S) {
 function save(S) {
   const o = {};
   for (const k in S) o[k] = ArrayBuffer.isView(S[k]) ? { ta: S[k].constructor.name, v: Array.from(S[k], v => Math.round(v * 100) / 100) } : S[k];
-  o.ev = []; o.minds = S.minds.map(M => M && Object.assign({}, M, { pulls: M.pulls.map(p => ({ x: p.x, y: p.y, t: p.t, n: p.n, strain: p.strain, urgent: p.urgent })) }));
+  o.ev = []; o.minds = S.minds.map(M => M && Object.assign({}, M, { pulls: M.pulls.map(p => ({ x: p.x, y: p.y, t: p.t, n: p.n, strain: p.strain, raid: p.raid, urgent: p.urgent })) }));
   if (S.town) o.town = Object.assign({}, S.town, { home: null, away: null, scent: null, dirty: true }); // worked out again on loading
   return JSON.parse(JSON.stringify(o));
 }
 function load(o) {
   const S = Object.assign({}, o), types = { Uint8Array, Int16Array, Float32Array, Int32Array };
   for (const k in S) if (S[k] && S[k].ta) S[k] = types[S[k].ta].from(S[k].v);
-  S.s = S.s || new Uint8Array(N); S.husks = S.husks || []; S.offers = S.offers || []; S.org0 = S.org0 || S.org.slice();
+  S.s = S.s || new Uint8Array(N); S.raid = S.raid || new Uint8Array(N); S.bane = S.bane || new Float32Array(N); S.baneBy = S.baneBy || new Uint8Array(N); S.gnawed = S.gnawed || {}; S.husks = S.husks || []; S.offers = S.offers || []; S.org0 = S.org0 || S.org.slice();
   for (const M of S.minds) if (M) { for (const f of ['mem', 'own', 'deeds']) M[f] = M[f] || {}; M.line = M.line || (M.parent ? 1 : M.id); }
   scent = null; aura(S);
   for (const M of S.minds) if (M) for (const p of M.pulls.splice(0)) { setPull(S, M.id, p.x, p.y, p.strain); const q = M.pulls[M.pulls.length - 1]; q.t = p.t; q.n = p.n || q.n; }
@@ -1166,6 +1279,6 @@ const residue = {
   put(r) { scent = r.scent && r.scent.slice(); eatMul.set(r.eat); flowMul.set(r.flow); defMul.set(r.def); },
 };
 const inner = { residue, taste, rnd, pick, distField, kill, did, defMul, NB4, NB8, perish, repath, clearMind, setTown(t) { town = t; } }; // for town.js
-Object.assign(root, { inner, W, H, N, DT, INF, GROUND, ROCK, BRINE, VENT, LODE, T, STRAINS, DIFF, FACILITIES, STOKE, TECH, PAIRS, OTHER, HUSK, MEMORY, LESSON, YOUNG, HOME, TEMPERS, X, Y, inside, line,
-  newGame, newLesson, regrow, letGo, learning, sends, lessons, level, step, setPull, setStrain, movePull, clearPull, nextMove, route, maxPulls, stoke, dissolve, refund, useHusk, heir, thoughts, temperOf, atPeace, cost, canPlace, build, canResearch, research, cut, addQuake, weakLinks, count, getB, save, load });
+Object.assign(root, { inner, W, H, N, DT, INF, GROUND, ROCK, BRINE, VENT, LODE, T, STRAINS, FORMS, CRUST, ACID, QUICK, DIFF, FACILITIES, STOKE, TECH, PAIRS, OTHER, HUSK, MEMORY, LESSON, YOUNG, HOME, TEMPERS, X, Y, inside, line,
+  newGame, newLesson, regrow, letGo, learning, sends, lessons, level, step, setPull, setStrain, movePull, clearPull, nextMove, route, maxPulls, stoke, dissolve, refund, useHusk, heir, thoughts, temperOf, atPeace, cost, canPlace, build, canResearch, research, cut, release, canEvolve, evolve, ripe, addQuake, weakLinks, count, getB, save, load });
 })(typeof module !== 'undefined' && module.exports ? module.exports : (window.Sim = {}));
