@@ -27,7 +27,7 @@ const T = {
   BURN: 0.0014,     // metabolism of firm and deep tar, growing with the square of the excess
   BRINE_DRY: 6,     // multiplier on brine
   EAT_ORG: 0.45, EAT_ORE: 0.13, EAT_VENT: 0.13,
-  ORE: 46,          // mineral in one ore cell
+  ORE: 92,          // mineral in one ore cell: how long a deposit lasts. EAT_ORE is how fast it pays
   EAT_LODE: 0.07,   // lodes are slower than ore but never run out
   BLOOM: 0.008,     // regrowth per flora cell, with the Bloom adaptation
   NUCLEUS_GROW: 2.4, HEART_GROW: 1.6,

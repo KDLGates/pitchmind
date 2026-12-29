@@ -114,6 +114,10 @@ check('with every pull in use, a new one moves a full one first', () => {
   const S = quiet(G.newGame(5, 'standard')), n = nucOf(S, 1); G.setPull(S, 1, n.x + 6, n.y); G.setPull(S, 1, n.x, n.y); run(S, 0.2);
   S.minds[1].pulls[1].fill = 1; const keep = S.minds[1].pulls[0]; const r = G.setPull(S, 1, n.x, n.y + 5); assert.equal(r.moved, 2); assert(S.minds[1].pulls.includes(keep));
 });
+check('fresh ore feeds a digester for more than four minutes, then runs out', () => {
+  const { S, n } = bridged(), a = at(n.x + 4, n.y); grown(S, 1, 'digester', at(n.x + 3, n.y)); S.ore[a] = G.T.ORE; const eat = G.T.EAT_ORE * 2.5;
+  run(S, 1); assert(S.ore[a] < G.T.ORE && S.ore[a] >= G.T.ORE - eat * 1.2, 'eaten at the digester’s pace'); assert(G.T.ORE / eat > 240);
+});
 check('every map has lodes and husks out of reach of both starts', () => {
   for (let s = 1; s <= 20; s++) { const S = G.newGame(s * 31, 'standard'); assert(S.husks.length >= 2 && S.ter.filter(t => t === G.LODE).length >= 6, 'seed ' + s * 31); }
 });
