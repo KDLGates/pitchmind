@@ -1,6 +1,6 @@
 // One game of Pitchmind that can be played, watched, saved exactly and gone back to. What the numbers mean is said in framework.js.
 'use strict';
-const zlib = require('zlib'), G = require('../sim.js'), C = require('../town.js'), players = require('./players.js'), { STAGES, open: stage } = require('../stages.js');
+const zlib = require('zlib'), G = require('../sim.js'), C = require('../town.js'), players = require('./players.js'), pieces = require('./pieces.js'), { STAGES, open: stage } = require('../stages.js');
 const { W, H, N, X, Y, T, TECH, MEMORY, FACILITIES } = G, clamp = v => Math.max(0, Math.min(1, v)), sum = o => Object.values(o).reduce((a, b) => a + b, 0);
 const foes = S => S.minds.filter(m => m && m.alive && m.id !== 1), nuc = (S, k) => G.getB(S, S.minds[k].nuc), adrift = S => S.pieces.filter(p => p.owner === 1 && p.n >= T.WISP);
 const low = t => t[0].toLowerCase() + t.slice(1).replace(/\.$/, '');
@@ -110,7 +110,7 @@ function begin(warp, seed) {
 }
 
 function open({ warp, seed, bot }) {
-  players.find(bot); take(null); let S = begin(warp, seed), m = players.memo(bot, seed), churn = 0, helped = 0, was; const w = {}; holder = w; S.ev = []; was = S.o.slice();
+  players.find(bot); take(null); let S = begin(warp, seed), m = players.memo(bot, seed), churn = 0, helped = 0, lost = pieces.memo(), was; let cutting = false; const w = {}; holder = w; S.ev = []; was = S.o.slice();
   const over = () => { const o = S.over; return !o ? null : o.won ? { win: true, about: 'standing', why: o.town ? `${C.CHAPTERS[o.chapter].name} is taken` : 'there is no tar left that is not you' } : { win: false, about: 'safety', why: `${o.by} took your nucleus, and no lost piece was left to wake in${o.child ? '. It used to be you' : ''}` }; };
   return Object.assign(w, {
     now: () => Math.round(S.t * 1000) / 1000, over,
@@ -120,17 +120,18 @@ function open({ warp, seed, bot }) {
         const did = m && players.before(S, m); if (did) E.push({ t: S.t, kind: 'player', text: `the player ${did}`, weight: 2 });
         G.step(S); if (m) players.after(S, m);
         let hands = 0; for (let i = 0; i < N; i++) if (was[i] !== S.o[i]) { if (was[i] && S.o[i] && (was[i] === 1 || S.o[i] === 1)) hands++; was[i] = S.o[i]; } churn += (Math.min(hands, 20) / G.DT - churn) * G.DT / 5;
+        E.push(...pieces.follow(S, lost, !!did || cutting)); cutting = false;
         for (const e of S.ev) { const x = tell(S, e); if (x) E.push({ t: S.t, kind: e.k, text: x[1], weight: x[0] }); } S.ev = [];
       }
       return E;
     },
     look() { const s = safety(S), M = S.minds[1]; return { safety: s, pressure: pressure(S, s, churn), choice: clamp(choices(S).length / 4), standing: standing(S), ground: Math.round(M.cells / S.land * 1000) / 10, others: foes(S).length, kin: foes(S).filter(f => f.line === 1).length, memories: sum(M.mem), mineral: Math.round(M.min), heat: Math.round(M.heat) }; },
     text: () => text(S, bot),
-    save() { take(w); return { z: pack({ S, m, bot, churn, helped, res: G.inner.residue.take() }) }; },
-    load(x) { take(w); const o = unpack(x.z); ({ S, m, bot, churn, helped } = o); G.inner.residue.put(o.res); was = S.o.slice(); },
+    save() { take(w); return { z: pack({ S, m, bot, churn, helped, lost, cutting, res: G.inner.residue.take() }) }; },
+    load(x) { take(w); const o = unpack(x.z); ({ S, m, bot, churn, helped, lost, cutting } = o); G.inner.residue.put(o.res); was = S.o.slice(); },
     act(c) {
       take(w); if (c.set) { for (const [p, v] of Object.entries(c.set)) { const at = p.split('.'), last = at.pop(), o = at.reduce((x, y) => x && x[y], S); if (!o || !(last in o)) return `there is no ${p}`; o[last] = v; } helped++; return null; }
-      if (!ORDERS[c.do]) return `no order called ${c.do}. There are: ${Object.keys(ORDERS).join(', ')}`; const r = ORDERS[c.do](S, ...(c.with || [])); return (r && r.err) || null;
+      if (!ORDERS[c.do]) return `no order called ${c.do}. There are: ${Object.keys(ORDERS).join(', ')}`; const r = ORDERS[c.do](S, ...(c.with || [])); if (c.do === 'cut' && !(r && r.err)) cutting = true; return (r && r.err) || null;
     },
     bot(b) { try { players.find(b); } catch (e) { return e.message; } bot = b; m = players.memo(b, S.tick); S.minds[1].ai = false; if (!m) S.minds[1].pulls = S.minds[1].pulls.filter(() => b === 'hand'); return null; },
     // The same game with nobody left to fear, for trials of the judge. It is not counted as help: the dossier must not say which batch is which
@@ -140,4 +141,4 @@ function open({ warp, seed, bot }) {
 }
 // A saved run, as the page itself loads one
 const forPage = x => { const { S } = unpack(x.z); return G.save(S); };
-module.exports = { open, forPage, choices, safety, DIFFS, CHAPTER, STAGES, ORDERS };
+module.exports = { open, begin, standing, pack, unpack, forPage, choices, safety, DIFFS, CHAPTER, STAGES, ORDERS };

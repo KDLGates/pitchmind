@@ -44,17 +44,20 @@ function splitOff(S) {
   G.cut(S, 1, best.p[0], best.p[1], best.q[0], best.q[1]); G.letGo(S, 1); return S.pieces.some(p => p.owner === 1);
 }
 
+// Lets go of any pull that would fetch a piece adrift
+function keepOff(S) { const M = S.minds[1]; for (const p of S.pieces) if (p.owner === 1) M.pulls = M.pulls.filter(q => !(S.d[q.y * G.W + q.x] > 0) && Math.hypot(q.x - p.x, q.y - p.y) > 8); }
+
 // Called before every step. The rival AI in your seat grows and builds; this adds the decisions a person would make.
 function drive(S, memo) {
   const M = S.minds[1], st = memo.st; M.ai = true; if (st.slow && S.tick % 10 === 0 && M.think < 2.4) M.think += 0.45; // thinks about half as often
   const nuc = nucOf(S, 1); if (!nuc) return;
   const kin = S.minds.filter(m => m && m.alive && m.line === 1 && m.id !== 1);
   if (st.splits) {
-    if (memo.let) { if (S.pieces.some(p => p.owner === 1)) M.think = Math.max(M.think, 1); else memo.let = false; } // hands off until it wakes
+    if (memo.let) { const p = S.pieces.find(p => p.owner === 1); if (p) keepOff(S); else memo.let = false; } // hands off the piece until it wakes, and everything else goes on
     else if (S.tick % 50 === 0 && S.t > 150 && !kin.length && !S.pieces.length && M.cells > 220 && S.t - memo.cutAt > 60 && Object.values(M.mem).reduce((a, b) => a + b, 0) < 4) { memo.cutAt = S.t; memo.let = splitOff(S); }
   }
   if (S.town) return siege(S, memo);
-  if (S.t < st.strike || S.tick % (st.every * 10) || memo.let) return;
+  if (S.t < st.strike || S.tick % (st.every * 10)) return;
   const far = m => Math.hypot(nucOf(S, m.id).x - nuc.x, nucOf(S, m.id).y - nuc.y), ripe = m => G.lessons(S, m).length || S.t - m.born > 180;
   let foes = S.minds.filter(m => m && m.alive && m.id !== 1); if (st.splits && foes.some(m => m.line !== 1)) foes = foes.filter(m => m.line !== 1 || ripe(m));
   foes.sort((a, b) => a.cells + far(a) * 4 - b.cells - far(b) * 4); const foe = foes[0];
@@ -64,7 +67,7 @@ function drive(S, memo) {
 }
 function heat(S, st) { const M = S.minds[1]; for (const b of S.buildings) if (b.owner === 1 && b.prog >= 1) b.stoke = st.stokes && (b.type === 'spire' || (M.heat > 50 && b.type !== 'ganglion')); }
 function siege(S, memo) {
-  const M = S.minds[1], st = memo.st; if (S.t < st.strike * 0.6 || S.tick % (st.every * 10) || memo.let) return;
+  const M = S.minds[1], st = memo.st; if (S.t < st.strike * 0.6 || S.tick % (st.every * 10)) return;
   const ripe = st.splits && S.minds.find(m => m && m.alive && m.line === 1 && m.id !== 1 && (G.lessons(S, m).length || S.t - m.born > 180)), goal = ripe ? nucOf(S, ripe.id) : S.town.all.find(q => q.goal); if (!goal) return;
   M.think = S.tick % 300 ? st.every + 1 : 0.1; M.pulls = M.pulls.filter(p => !p.urgent); G.setPull(S, 1, goal.x + (ripe ? 0 : 1), goal.y + (ripe ? 0 : 1));
   if (M.pulls.length > 1 && S.tick % 600 < 400) M.pulls = [M.pulls[M.pulls.length - 1]]; heat(S, st);
@@ -125,4 +128,4 @@ if (require.main === module) {
   else if (what === 'stages') { const { STAGES } = require('./stages.js'); for (let s = 0; s < (num || 6); s++) for (const g of STAGES) for (const style of styles) jobs.push({ kind: 'stage', style, stage: g.id, seed: s }); all(jobs, opt, r => r.stage + ' ' + r.style); }
   else if (what === 'read') console.log(table(require('fs').readFileSync(rest[0], 'utf8').trim().split('\n').map(l => JSON.parse(l)), r => [r.stage || (r.n != null ? 'ch' + (r.n + 1) : ''), arg('by') === 'style' ? '' : r.diff || '', arg('by') === 'diff' ? '' : r.style].filter(Boolean).join(' ')));
 }
-module.exports = { STYLES, newMemo, drive, measure, run };
+module.exports = { STYLES, newMemo, drive, keepOff, splitOff, measure, run };
