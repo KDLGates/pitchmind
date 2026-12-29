@@ -83,8 +83,8 @@ check('a throw waits for its minute, its price and its target', () => {
   assert(G.throwTar(S, 1, 2).ok); assert.equal(M.min, 4000); assert.equal(G.throwCost(S, 1), 1500); assert(/in the air/.test(G.canThrow(S, 1, 2)));
 });
 check('thrown tar gives its warning, then lands round the nucleus, cut off, and takes no more than it carries', () => {
-  const { S, r } = late(); S.minds[2].think = 1e9; G.throwTar(S, 1, 2); run(S, 6.5); assert.equal(S.o[r.i + 2], 2); const before = S.minds[1].mass, theirs = S.minds[2].mass; run(S, 0.8);
-  assert.equal(S.o[r.i + 2], 1); assert(S.pieces.some(p => p.owner === 1)); assert(before - S.minds[1].mass < G.THROW.most + 5); assert(S.minds[1].mass + S.minds[1].loose * 14 > 0 && S.minds[2].mass < theirs);
+  const { S, r } = late(); S.minds[2].think = 1e9; G.throwTar(S, 1, 2); run(S, 6.5); assert.equal(S.o[r.i + 2], 2); for (let i = 0; i < G.N; i++) if (S.o[i] === 1) S.s[i] = 2; const before = S.minds[1].mass, theirs = S.minds[2].mass; run(S, 0.8);
+  assert.equal(S.o[r.i + 2], 1); assert.equal(S.s[r.i + 2], 0, 'it lands plain'); assert(S.pieces.some(p => p.owner === 1)); assert(before - S.minds[1].mass < G.THROW.most + 5); assert(S.minds[1].mass + S.minds[1].loose * 14 > 0 && S.minds[2].mass < theirs);
   assert(S.ev.some(e => e.k === 'thrown' && e.by === 1 && e.to === 2) && S.ev.some(e => e.k === 'landed')); assert.equal(S.throws.length, 0);
 });
 check('deep tar round a nucleus swallows a full throw, and thin tar does not, sooner with a pull on it', () => {

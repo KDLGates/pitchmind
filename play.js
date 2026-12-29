@@ -63,7 +63,7 @@ function drive(S, memo) {
   foes = foes.filter(m => !m.close || S.t - m.born > G.YOUNG - 5); // a piece that is feeding you is left alone until it is about to turn
   foes.sort((a, b) => a.cells + far(a) * 4 - b.cells - far(b) * 4); const foe = foes[0];
   M.think = S.tick % 300 ? st.every + 1 : 0.1; // still builds and adapts now and then
-  if (foe) { const b = nucOf(S, foe.id), n = G.maxPulls(S, 1); M.pulls = []; for (let i = 0; i < Math.max(1, n - (st.slow ? 2 : 1)); i++) G.setPull(S, 1, b.x, b.y); }
+  if (foe) { const b = nucOf(S, foe.id), n = G.maxPulls(S, 1); M.pulls = []; for (let i = 0; i < Math.max(1, n - (st.slow ? 2 : 1)); i++) G.setPull(S, 1, b.x, b.y, G.inner.taste(S, 1, 'strike')); }
   heat(S, st);
 }
 function heat(S, st) { const M = S.minds[1]; for (const b of S.buildings) if (b.owner === 1 && b.prog >= 1) b.stoke = st.stokes && (b.type === 'spire' || (M.heat > 50 && b.type !== 'ganglion')); }
