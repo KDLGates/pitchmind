@@ -60,6 +60,7 @@ function drive(S, memo) {
   if (S.t < st.strike || S.tick % (st.every * 10)) return;
   const far = m => Math.hypot(nucOf(S, m.id).x - nuc.x, nucOf(S, m.id).y - nuc.y), ripe = m => G.lessons(S, m).length || S.t - m.born > 180;
   let foes = S.minds.filter(m => m && m.alive && m.id !== 1); if (st.splits && foes.some(m => m.line !== 1)) foes = foes.filter(m => m.line !== 1 || ripe(m));
+  foes = foes.filter(m => !m.close || S.t - m.born > G.YOUNG - 5); // a piece that is feeding you is left alone until it is about to turn
   foes.sort((a, b) => a.cells + far(a) * 4 - b.cells - far(b) * 4); const foe = foes[0];
   M.think = S.tick % 300 ? st.every + 1 : 0.1; // still builds and adapts now and then
   if (foe) { const b = nucOf(S, foe.id), n = G.maxPulls(S, 1); M.pulls = []; for (let i = 0; i < Math.max(1, n - (st.slow ? 2 : 1)); i++) G.setPull(S, 1, b.x, b.y); }

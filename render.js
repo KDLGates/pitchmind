@@ -382,17 +382,24 @@ class View {
       c.lineWidth = 5; c.strokeStyle = q.left < 5 ? '#ff4a64' : '#ffc21f'; c.beginPath(); c.arc(p.x, p.y, 24, -1.57, -1.57 + 6.283 * Math.max(0, q.left / q.grace)); c.stroke();
       c.fillStyle = '#0d0b12'; c.beginPath(); c.arc(p.x, p.y, 19, 0, 7); c.fill(); text(c, Math.max(0, Math.ceil(q.left)), p.x, p.y + 1, 18, '#fff'); }
 
+    // what a young piece sends you, on its way to your nucleus
+    const home = Sim.getB(S, S.minds[1].nuc); if (home) for (const M of S.minds) if (M && M.alive && M.close) { const n = Sim.getB(S, M.nuc); if (!n) continue;
+      const p = P(n.x + 0.5, n.y + 0.5), q = P(home.x + 0.5, home.y + 0.5), len = Math.hypot(q.x - p.x, q.y - p.y), dots = Math.max(2, Math.round(len / z / 3)), bow = len * 0.12, r = Math.max(2, Math.min(z * 0.34, z * (0.12 + Sim.sends(S, M) * 0.03)));
+      for (let k = 0; k < dots; k++) { const u = ((ui.still ? 0 : t * 5 * z / (len + 1)) + k / dots) % 1, b = Math.sin(u * Math.PI) * bow, x = p.x + (q.x - p.x) * u - (q.y - p.y) / (len + 1) * b, y = p.y + (q.y - p.y) * u + (q.x - p.x) / (len + 1) * b;
+        c.fillStyle = '#0d0b12'; c.beginPath(); c.arc(x, y, r + 1.5, 0, 7); c.fill(); c.fillStyle = COLORS[M.id]; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); } }
+
     // names over rival nuclei
     for (const M of S.minds) if (M && M.alive && M.id > 1) { const n = Sim.getB(S, M.nuc); if (!n) continue; const p = P(n.x + 0.5, n.y + 0.5); if (!seen(p)) continue; const y = p.y - Math.max(20, z * 2.3); label(c, { x: p.x, y }, M.name, COLORS[M.id], '#0d0b12');
       const has = Sim.lessons(S, M), l = M.line === S.minds[1].line && Sim.learning(M); // what your lost pieces are learning
-      if (has.length) label(c, { x: p.x, y: y - 24 }, `Take it for ${has.map(id => Sim.MEMORY[id].name).join(', ')}`, '#f3ead6', '#0d0b12'); else if (l) label(c, { x: p.x, y: y - 24 }, `${Sim.MEMORY[l.id].name} ${Math.floor(l.p * 100)}%`, '#0d0b12', COLORS[M.id], l.p); }
+      if (has.length) label(c, { x: p.x, y: y - 24 }, `Take it for ${has.map(id => Sim.MEMORY[id].name).join(', ')}`, '#f3ead6', '#0d0b12'); else if (l) label(c, { x: p.x, y: y - 24 }, `${Sim.MEMORY[l.id].name} ${Math.floor(l.p * 100)}%`, '#0d0b12', COLORS[M.id], l.p);
+      if (M.close) label(c, { x: p.x, y: y - (has.length || l ? 48 : 24) }, `Sends ${Sim.sends(S, M).toFixed(1)} tar/s, turns in ${Math.ceil(Sim.YOUNG - S.t + M.born)} s`, COLORS[1], '#04211d'); }
 
     if (ui.ghost) { const g = ui.ghost, p = P(g.x + 0.5, g.y + 0.5); c.strokeStyle = g.ok ? '#f3ead6' : '#ff4a64'; c.lineWidth = 2;
       c.setLineDash([5, 5]); c.beginPath(); c.arc(p.x, p.y, g.r * z, 0, 7); c.stroke(); c.setLineDash([]);
       c.fillStyle = 'rgba(13,11,18,.75)'; c.beginPath(); c.arc(p.x, p.y, Math.max(11, z * 1.3), 0, 7); c.fill();
       c.save(); c.translate(p.x, p.y); c.globalAlpha = g.ok ? 1 : 0.5; glyph(c, g.type, Math.max(8, z * 0.95), t, g.ok ? COLORS[1] : '#ff4a64'); c.restore(); }
     if (ui.cut) { const p = P(ui.cut.x0, ui.cut.y0), q = P(ui.cut.x1, ui.cut.y1); c.strokeStyle = '#1a0d08'; c.lineWidth = 7; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); c.stroke(); c.strokeStyle = '#ff4a64'; c.lineWidth = 3; c.stroke();
-      label(c, { x: q.x, y: q.y - 22 }, ui.cut.n ? `Severs ${ui.cut.n} cells: ${ui.cut.temper ? 'will wake ' + ui.cut.temper : ui.cut.n < 4 ? 'too small to wake' : 'temper unknown'}` : 'Severs nothing yet', '#ff4a64', '#1a0508'); }
+      label(c, { x: q.x, y: q.y - 22 }, ui.cut.n ? `Severs ${ui.cut.n} cells: ${ui.cut.n < Sim.T.WISP ? 'too small to wake' : `will wake ${ui.cut.temper || 'hungry or cunning'}, ${ui.cut.temper === 'vengeful' ? 'sends you nothing' : `sends you ${(ui.cut.n * Sim.T.FEED).toFixed(1)} tar a second`}`}` : 'Severs nothing yet', '#ff4a64', '#1a0508'); }
     if (ui.mark) { const k = ui.mark, w = 0.5 + 0.5 * Math.sin(t * 4); c.setLineDash([8, 7]); c.lineDashOffset = -t * 16;
       const path = () => { c.beginPath(); if (k.line) { const p = P(k.line.x0, k.line.y0), q = P(k.line.x1, k.line.y1); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); } else { const p = P(k.x, k.y); c.arc(p.x, p.y, Math.max(20, k.r * z) + w * 4, 0, 7); } c.stroke(); };
       c.strokeStyle = '#0d0b12'; c.lineWidth = 8; path(); c.strokeStyle = '#fff'; c.lineWidth = 4; path(); c.setLineDash([]);

@@ -64,7 +64,7 @@ const STEPS = [
     mark: S => loose(S) ? null : { line: CUT, x: CUT.x0, y: L.gap[1] }, done: S => S.woken > 0 },
   { id: 'learn', title: S => `${child(S) ? child(S).name : 'It'} has woken`, tools: ['pull', 'digester', 'kin'], look: [72, 36],
     enter: S => { Sim.regrow(S); },
-    text: 'It is a mind of its own now, with its own nucleus. Minds learn from what they do. This one is hungry, and a piece that eats enough learns Appetite. The tag over it shows how far along it is. Leave it be, and gather your own tar meanwhile.',
+    text: `It is a mind of its own now, with its own nucleus. Minds learn from what they do. This one is hungry, and a piece that eats enough learns Appetite. The tags over it show how far along it is, and the tar it sends you while it is young. That lasts ${YOUNG} s, and then it turns on you. Leave it be for now.`,
     todo: S => { const k = child(S), l = k && Sim.learning(k); return l ? `Let it live: ${MEMORY[l.id].name} ${Math.floor(l.p * 100)}%` : 'Let it live'; },
     on: (e, c) => { if (e.k === 'absorbed' && !e.lived.length) c.early = true; },
     done: (S, c) => { const k = child(S); if (!k) { S.woken = 0; c.note = 'You took it back before it had learned anything, so it brought you nothing. Try again.'; return 'let'; } return Object.keys(k.own).length > 0; } },
@@ -80,7 +80,8 @@ const STEPS = [
  * `hold` pauses the game while the card is read, for things that will not wait. */
 const TIPS = {
   severed: { hold: true, title: 'Part of you was cut off', text: (S, e) => `It can no longer hear you. Pull tar onto it within ${secs(e.left)} and it is yours again. Or let it go: it will wake as another mind, learn things you cannot, and you can take it back later.` },
-  woke: { hold: true, title: (S, e) => `${e.name} has woken from your tar`, text: (S, e) => `${TEMPERS[e.temper].name}: it ${TEMPERS[e.temper].does}. ${e.temper === 'vengeful' ? 'It is already your enemy.' : `For ${YOUNG} s it leaves you alone and fights whatever you were fighting.`} It learns from what it does. When it earns a memory, take its nucleus and the memory is yours. Memories (M) lists what can be learned.` },
+  woke: { hold: true, title: (S, e) => `${e.name} has woken from your tar`, text: (S, e) => `${TEMPERS[e.temper].name}: it ${TEMPERS[e.temper].does}. ${e.temper === 'vengeful' ? 'It is already your enemy.' : `For ${YOUNG} s it is on your side: it sends you tar, more the bigger it grows. Then it turns on you, at whatever size it has reached.`} Take its nucleus to make it you again, with any memory it has earned. Pull onto it early and it stops sending.` },
+  turned: { hold: true, title: (S, e) => `${e.name} has grown up`, text: (S, e) => `It sent you ${e.sent} tar. That has stopped, and now it is your enemy, ${e.n} cells strong. Pull onto its nucleus to take all of it back, or be ready for it.` },
   lived: { title: (S, e) => `${e.name} has learned ${MEMORY[e.id].name}`, text: (S, e) => `Take it back and this is yours for good: ${lower(MEMORY[e.id].does)} Pull your tar onto its nucleus to do that. The longer it lives, the more it learns and the stronger it gets.` },
   quake: { hold: true, title: 'A fissure is opening', text: 'In 7 seconds the ground splits along the orange line and burns away thin and firm tar. Deep tar survives. Pull onto the line to deepen it, or be ready to rejoin what it cuts off.' },
   weak: { title: 'You have a weak link', text: 'The beads mark tar so narrow that losing it would cut off everything past it. Pull a second path around it, or let the pool there get deep.', when: (S, c) => c.weak.length && S.t > 25 && at(c.weak[0].i) },
@@ -94,10 +95,10 @@ const TIPS = {
   wall: { title: 'A wall', text: 'Tar cannot climb it, but it can eat through, and deeper tar eats faster. A pull past the wall gathers against the outside. The gates are weaker.', when: S => S.town && S.town.seen && S.town.r > 6 && { x: S.town.x - S.town.r, y: S.town.y } },
   ember: { title: 'Fire can be learned', text: 'Not by you. But a piece cut loose near the soldiers draws their fire, and if it burns and lives it learns Ember. Take it back and fire hurts you less, in this chapter and the ones after.', when: S => S.town && S.town.lit && S.t > 90 && !S.minds[1].mem.ember && !S.over },
   brine: { title: 'Brine', text: 'Tar dries out six times faster on brine, so a crossing breaks easily. Go around, or keep it short and well fed.', when: S => { for (let i = 0; i < N; i++) if (S.o[i] === 1 && S.ter[i] === Sim.BRINE) return at(i); return false; } },
-  split: { title: 'Consider letting a piece go', text: 'You can only think of two adaptations alone, and you cannot learn memories yourself. Sever a piece near food, let it live, then take it back for what it learned. An organ in it sets its temper.', when: S => !S.town && S.t > 200 && !S.woken && S.minds[1].cells > 420 },
+  split: { title: 'Consider letting a piece go', text: `Sever a piece and it sends you tar for ${YOUNG} s, more the bigger it is. It also learns memories you cannot. Then it turns on you, so cut off only what you can take back. An organ in it sets its temper: with a spire it wakes vengeful and sends nothing.`, when: S => !S.town && S.t > 200 && !S.woken && S.minds[1].cells > 420 },
   goal: { title: 'How this ends', text: `Hold ${T.GOAL * 100}% of the ground and be the only mind left. The panel on the right shows how close you are and who is in the way.`, when: S => S.t > 110 && !S.town },
 };
-const TAUGHT = ['severed', 'woke', 'lived', 'full', 'stoke', 'thin']; // the tutorial covers these
+const TAUGHT = ['severed', 'lived', 'full', 'stoke', 'thin']; // the tutorial covers these
 const lower = s => s[0].toLowerCase() + s.slice(1), at = i => ({ x: i % W, y: i / W | 0 });
 function near(S, f) { for (let y = -1; y < 2; y++) for (let x = -1; x < 2; x++) if (S.o[((f.y | 0) + y) * W + (f.x | 0) + x] === 1) return true; return false; }
 function meet(S) {
