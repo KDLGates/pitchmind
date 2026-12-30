@@ -2,7 +2,7 @@
 'use strict';
 const zlib = require('zlib'), G = require('../sim.js'), C = require('../town.js'), players = require('./players.js'), pieces = require('./pieces.js'), { STAGES, open: stage } = require('../stages.js');
 const { W, H, N, X, Y, T, TECH, MEMORY, FACILITIES } = G, clamp = v => Math.max(0, Math.min(1, v)), sum = o => Object.values(o).reduce((a, b) => a + b, 0);
-const foes = S => S.minds.filter(m => m && m.alive && m.id !== 1), nuc = (S, k) => G.getB(S, S.minds[k].nuc), adrift = S => S.pieces.filter(p => p.owner === 1 && p.n >= T.WISP);
+const foes = S => S.minds.filter(m => m && m.alive && m.id !== 1), nuc = (S, k) => G.getB(S, S.minds[k].nuc), adrift = S => S.pieces.filter(p => p.owner === 1 && p.n >= T.WISP && !p.held);
 const low = t => t[0].toLowerCase() + t.slice(1).replace(/\.$/, '');
 
 /* ---------- saving exactly: the player's save rounds, and leaves out what is worked out again ---------- */
@@ -45,6 +45,8 @@ function choices(S) {
   if (foes(S).some(m => m.mass < M.mass * 1.2 && !G.lessons(S, m).length)) out.push('a rival weak enough to go for');
   if (S.husks.some(h => !h.by && S.pieces && Math.hypot(h.x - nuc(S, 1).x, h.y - nuc(S, 1).y) < 40)) out.push('a husk to reach');
   if (!G.canThrow(S, 1) && foes(S).some(m => !G.canThrow(S, 1, m.id))) out.push('a throw at another nucleus');
+  if (Object.keys(G.FORMS).some(id => !G.canEvolve(S, 1, id))) out.push('an evolution to choose');
+  else if (G.canStrain(S) && M.min > 400 && !M.form) out.push('a strain to grow');
   if (S.town && S.town.seen) out.push('soldiers to meet, or walls to eat'); return out;
 }
 function standing(S) {
@@ -66,6 +68,8 @@ function tell(S, e) {
     case 'husk': return [1, 'a husk asks: strip it, burn it or listen']; case 'learned': return [1, `adapted: ${TECH[e.id].name}`]; case 'built': return [1, `${FACILITIES[e.type].name} grown`]; case 'cold': return [1, 'out of heat: stoked organs go cold'];
     case 'taken': return [1, e.by === 1 ? `you take a ${e.type} from ${who(e.was)}` : `${who(e.by)} takes your ${e.type}`]; case 'quake': return mine ? [1, 'a fissure is opening under you'] : null;
     case 'thrown': return e.to === 1 ? [3, `${e.name} throws tar at your nucleus`] : [e.by === 1 ? 2 : 1, `${who(e.by)} throw${e.by === 1 ? '' : 's'} tar at ${who(e.to)}`]; case 'landed': return e.to === 1 || e.by === 1 ? [2, `the tar lands on ${who(e.to)}`] : null;
+    case 'raiders': return [2, `${e.n} cells of Quick are loose, and follow your pulls`]; case 'bored': return [1, 'your Acid eats into the rock']; case 'digested': return [1, `${who(e.by)} digest${e.by === 1 ? '' : 's'} a ${e.type} of ${who(e.was)}`];
+    case 'evolved': return [e.who === 1 ? 3 : 2, `${e.who === 1 ? 'you evolve' : `${e.name} evolves`} into a ${G.FORMS[e.id].name}: ${low(G.FORMS[e.id].does)}`];
     case 'nest': return e.by === 1 ? [1, 'burrow smothered'] : null; case 'seen': return [2, 'the settlers have noticed you']; case 'lit': return [1, 'your tar is on fire']; case 'raid': return [2, `${e.n} soldiers come out to burn you`];
     case 'breach': return [2, 'the wall is open']; case 'razed': return [1, `${C.KINDS[e.kind].name} taken by ${who(e.by)}`]; default: return null;
   }
@@ -84,22 +88,23 @@ function near(S, test, k = 3) { // the closest such places to your tar
 }
 function screen(S) {
   const M = S.minds[1], links = G.weakLinks(S, 1, 14).sort((a, b) => b.n - a.n).slice(0, 5);
-  return [`Worth weighing: ${choices(S).join('; ') || 'nothing'}`, `Pulls ${M.pulls.length} of ${G.maxPulls(S, 1)}: ${M.pulls.map((p, i) => `${i} at (${p.x},${p.y}) ${Math.round(p.fill * 100)}% full`).join(', ')}`,
-    `Organs: ${S.buildings.filter(b => b.owner === 1).map(b => `${b.id} ${b.type} (${b.x},${b.y})${b.prog < 1 ? ' growing' : b.lit ? ' stoked' : ''}`).join(', ')}`, `Costs: ${Object.keys(FACILITIES).map(k => { const c = G.cost(S, 1, k); return `${k} ${c.min}/${c.heat}`; }).join(', ')}`,
+  return [`Worth weighing: ${choices(S).join('; ') || 'nothing'}`, `Pulls ${M.pulls.length} of ${G.maxPulls(S, 1)}: ${M.pulls.map((p, i) => `${i} at (${p.x},${p.y}) ${p.strain ? G.STRAINS[p.strain].id + ' ' : ''}${Math.round(p.fill * 100)}% full`).join(', ')}`,
+    `${G.canStrain(S) ? `Strains: ${G.STRAINS.slice(1).map((q, n) => `${q.id} ${(M.turned2 || [])[n + 1] || 0} of ${T.RIPE} cells turned`).join(', ')}. Forms open: ${Object.keys(G.FORMS).filter(id => !G.canEvolve(S, 1, id)).join(', ') || 'none'}` : 'No strains yet'}`, `Organs: ${S.buildings.filter(b => b.owner === 1).map(b => `${b.id} ${b.type} (${b.x},${b.y})${b.prog < 1 ? ' growing' : b.lit ? ' stoked' : ''}`).join(', ')}`, `Costs: ${Object.keys(FACILITIES).map(k => { const c = G.cost(S, 1, k); return `${k} ${c.min}/${c.heat}`; }).join(', ')}`,
     `Adaptations open to you: ${Object.keys(TECH).filter(id => !G.canResearch(S, 1, id)).join(', ') || 'none'}`, `Coral ${near(S, i => S.org[i] > 2)}. Ore ${near(S, i => S.ore[i] > 1)}. Vents ${near(S, i => S.ter[i] === G.VENT)}. Lodes ${near(S, i => S.ter[i] === G.LODE)}. Husks ${near(S, i => S.husks.some(h => h.i === i && !h.by))}`,
     links.length ? `Weak links: ${links.map(l => `(${X(l.i)},${Y(l.i)}) holds ${l.n} cells`).join(', ')}` : '', ...S.quakes.map(q => `A fissure opens in ${q.in.toFixed(0)} s from (${X(q.cells[0])},${Y(q.cells[0])}) to (${X(q.cells.at(-1))},${Y(q.cells.at(-1))})`), map(S)];
 }
 function text(S, bot) {
   const M = S.minds[1], pc = v => `${(v * 100).toFixed(0)}%`;
   return [`${Math.floor(S.t / 60)} min ${Math.floor(S.t % 60)} s, ${G.DIFF[S.diff].label}${S.town ? `, ${C.CHAPTERS[S.town.n].name}: ${S.town.fallen} of ${S.town.count} buildings down, ${C.fighters(S).length} soldiers` : ''}. Player: ${bot}.`,
-    `You: ${pc(M.cells / S.land)} of the ground, ${M.mass.toFixed(0)} tar, mineral ${M.min.toFixed(0)}, heat ${M.heat.toFixed(0)}, nucleus ${(nuc(S, 1) || { hp: 0 }).hp.toFixed(0)} of 60. Knows ${Object.keys(M.tech).map(t => TECH[t].name).join(', ') || 'nothing yet'}. Remembers ${Object.entries(M.mem).filter(m => m[1]).map(([k, v]) => `${MEMORY[k].name}${v > 1 ? ` x${v}` : ''}`).join(', ') || 'nothing'}.`,
-    ...foes(S).map(m => { const n = nuc(S, m.id); return `${m.id} ${m.name}, ${m.temper}${m.line === 1 ? ', used to be you' : ''}: ${pc(m.cells / S.land)}, ${m.mass.toFixed(0)} tar, nucleus (${n.x},${n.y})${m.line === 1 ? `, has learned ${Object.keys(m.own).map(k => MEMORY[k].name).join(', ') || 'nothing yet'}${G.atPeace(S, S.minds[1], m) ? ', leaves you alone for now' : ''}` : ''}`; }),
+    `You: ${pc(M.cells / S.land)} of the ground, ${M.mass.toFixed(0)} tar, mineral ${M.min.toFixed(0)}, heat ${M.heat.toFixed(0)}, nucleus ${(nuc(S, 1) || { hp: 0 }).hp.toFixed(0)} of 60. Knows ${Object.keys(M.tech).map(t => TECH[t].name).join(', ') || 'nothing yet'}. Remembers ${Object.entries(M.mem).filter(m => m[1]).map(([k, v]) => `${MEMORY[k].name}${v > 1 ? ` x${v}` : ''}`).join(', ') || 'nothing'}.${M.form ? ` Evolved: ${G.FORMS[M.form].name}.` : ''}`,
+    ...foes(S).map(m => { const n = nuc(S, m.id); return `${m.id} ${m.name}, ${m.temper}${m.form ? `, a ${G.FORMS[m.form].name}` : ''}${m.line === 1 ? ', used to be you' : ''}: ${pc(m.cells / S.land)}, ${m.mass.toFixed(0)} tar, nucleus (${n.x},${n.y})${m.line === 1 ? `, has learned ${Object.keys(m.own).map(k => MEMORY[k].name).join(', ') || 'nothing yet'}${G.atPeace(S, S.minds[1], m) ? ', leaves you alone for now' : ''}` : ''}`; }),
     ...adrift(S).map(p => `Adrift: ${p.n} cells near (${p.x | 0},${p.y | 0}), wakes in ${p.left.toFixed(0)} s`), ...(bot === 'hand' ? screen(S) : [])].filter(Boolean).join('\n');
 }
 
 /* ---------- a player's own orders ---------- */
+const KIND = (S, id) => (G.canStrain(S) ? Math.max(0, G.STRAINS.findIndex(q => q.id === id)) : 0);
 const ORDERS = {
-  pull: (S, x, y) => G.setPull(S, 1, x, y), move: (S, n, x, y) => G.movePull(S, 1, n, x, y), clear: (S, n) => (S.minds[1].pulls[n] ? (G.clearPull(S, 1, n), {}) : { err: 'no such pull' }),
+  pull: (S, x, y, strain) => G.setPull(S, 1, x, y, KIND(S, strain)), strain: (S, n, strain) => (G.canStrain(S) ? G.setStrain(S, 1, n, KIND(S, strain)) : { err: 'strains open at minute four' }), release: (S, x, y) => G.release(S, 1, x, y), evolve: (S, id) => G.evolve(S, 1, id), move: (S, n, x, y) => G.movePull(S, 1, n, x, y), clear: (S, n) => (S.minds[1].pulls[n] ? (G.clearPull(S, 1, n), {}) : { err: 'no such pull' }),
   build: (S, type, x, y) => (FACILITIES[type] ? G.build(S, 1, type, y * W + x) : { err: `no organ called ${type}` }), stoke: (S, id, on) => G.stoke(S, 1, id, on), dissolve: (S, id) => G.dissolve(S, 1, id), throw: (S, to) => G.throwTar(S, 1, to),
   cut: (S, x0, y0, x1, y1) => { if (!G.cut(S, 1, x0, y0, x1, y1)) return { err: 'that line crosses none of your tar' }; G.letGo(S, 1); return {}; }, adapt: (S, id) => (TECH[id] ? G.research(S, 1, id) : { err: `no adaptation called ${id}` }), husk: (S, what) => (G.HUSK[what] ? G.useHusk(S, 1, what) : { err: 'strip, burn or listen' }),
 };

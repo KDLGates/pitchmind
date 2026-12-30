@@ -191,6 +191,18 @@ check('Mimic raiders pass through rival tar unharmed', () => {
   const go = form => { const { S, n } = evolved(form); front(S, n, 9); for (let y = -3; y <= 3; y++) for (let x = 27; x <= 33; x++) { const i = at(n.x + x, n.y + y); S.ter[i] = 0; S.o[i] = S.m[i] = S.org[i] = S.ore[i] = 0; } paint(S, 1, QUICK, x => x >= n.x + 13); G.cut(S, 1, n.x + 9, n.y - 3, n.x + 9, n.y + 3); G.letGo(S, 1); S.minds[1].pulls = []; G.setPull(S, 1, n.x + 31, n.y); let past = false; for (let t = 0; t < 10 && !past; t++) { run(S, 1); for (let y = -4; y <= 4; y++) for (let x = 27; x <= 34; x++) if (S.o[at(n.x + x, n.y + y)] === 1) past = true; } return past; };
   assert(go('mimic'), 'through'); assert(!go(null), 'and nobody else is');
 });
+check('raiders you let go stay loose beside you, even with Deep roots, and reach a rival', () => {
+  const { S, n } = bridged(), M = S.minds[1]; M.tech.roots = true; S.minds[2].alive && (S.minds[2].pulls = []);
+  for (let y = -8; y <= 8; y++) for (let x = 8; x <= 26; x++) { const i = at(n.x + x, n.y + y); if (S.b[i] < 0 && S.o[i] !== 2) { S.ter[i] = G.GROUND; S.o[i] = 1; S.m[i] = 5; S.d[i] = 0; S.s[i] = QUICK; } }
+  G.setPull(S, 1, n.x + 17, n.y); const r = G.release(S, 1, n.x + 17, n.y); assert(r.ok, r.err); assert.equal(M.pulls.length, 0);
+  run(S, 6); const p = S.pieces.find(p => p.owner === 1 && p.raid); assert(p && p.n > 40, `${p && p.n} cells loose after 6 s`);
+});
+check('Crust stands while its pull tends it, crumbles once the pull is gone, and Acid eats through it', () => {
+  const left = tend => { const { S, n } = bridged(); for (let y = -3; y <= 3; y++) for (let x = 21; x <= 32; x++) { const i = at(n.x + x, n.y + y); if (S.o[i] === 2 && S.b[i] < 0) { S.o[i] = 0; S.m[i] = 0; } } S.minds[1].min = 0; if (tend) G.setPull(S, 1, n.x + 17, n.y, CRUST); const was = paint(S, 1, CRUST, (x, y) => Math.abs(x - n.x - 17) < 3 && Math.abs(y - n.y) < 3); run(S, 150); return S.s.filter(q => q === CRUST).length / was; };
+  const bitten = strain => { const { S, n } = bridged(); S.minds[1].pulls = []; S.minds[2].pulls = []; paint(S, 1, CRUST, x => x >= n.x + 14); for (let y = -3; y <= 3; y++) for (let x = 21; x <= 23; x++) { const i = at(n.x + x, n.y + y); S.o[i] = 2; S.m[i] = 8; S.s[i] = strain; } const sum = () => { let q = 0; for (let i = 0; i < G.N; i++) if (S.o[i] === 1 && G.X(i) >= n.x + 14) q += S.m[i]; return q; }, was = sum(); run(S, 3); return was - sum(); };
+  const acid = bitten(ACID), plain = bitten(0); assert(acid > plain * 2, `Acid took ${acid}, plain ${plain}`);
+  const kept = left(true), gone = left(false); assert(kept > 0.8, `${kept} kept`); assert(gone < 0.6, `${gone} left untended`);
+});
 check('a nucleus is never strained, so a siege of Acid can end', () => {
   const { S, n } = bridged(); S.minds[1].min = 9000; S.t = 300; paint(S, 1, ACID, () => false); G.setPull(S, 1, n.x + 2, n.y, ACID); run(S, 20);
   assert(S.s.some((q, i) => q === ACID && S.o[i] === 1), 'nothing turned'); assert.strictEqual(S.s[n.i], 0);

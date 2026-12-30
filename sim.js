@@ -42,6 +42,7 @@ const T = {
   GNAW: 2.5,        // seconds for one acid cell to eat one cell of rock
   RAID: 40,         // seconds a severed piece of Quick still answers to you
   EVOLVE: 1500,     // mineral for your one evolution
+  CRUMBLE: 120,     // seconds a Crust cell stands, on average, with no Crust pull to tend it
   EVOLVE_AT: 300, STRAIN_AT: 240, SENT: 90,   // seconds into a game before anyone can
   RIPE: 300,        // cells you must have turned into a strain before you can evolve it
   BANE: 45,         // seconds blighted ground stays poisonous
@@ -112,20 +113,20 @@ const HOME = { min: 40, heat: 30 }; // paid for each memory brought home
 // reach = how far from the pull it turns tar
 const STRAINS = [
   { id: 'plain', name: 'Plain', does: 'Tar as it is.' },
-  { id: 'crust', name: 'Crust', does: 'Sets into a wall. Rivals must chew through it, and it hardly dries, but it barely flows or bites.', bite: 0.3, flow: 0.01, def: 0.12, reach: 5 },
-  { id: 'acid',  name: 'Acid',  does: 'Eats rock: a pull across a ridge dissolves a passage. Feeds on tar it burns, but slowly dries up.', bite: 1.25, flow: 1, def: 1, feeds: 0.5, edge: 3, dry: 0.004, reach: 9 },
+  { id: 'crust', name: 'Crust', does: 'Sets into a wall that rivals must chew through and that never dries, but it barely flows or bites. Acid eats it, and it crumbles in about two minutes once its pull is gone.', bite: 0.3, flow: 0.01, def: 0.12, reach: 5 },
+  { id: 'acid',  name: 'Acid',  does: 'Eats rock and Crust: a pull across a ridge dissolves a passage. Feeds on tar it burns, but slowly dries up.', bite: 1.25, flow: 1, def: 1, feeds: 0.5, edge: 3, dry: 0.004, reach: 9 },
   { id: 'quick', name: 'Quick', does: 'Flows faster, and a piece you cut loose still follows your pulls for 40 s. Then it wakes as a rival.', bite: 0.85, flow: 1.6, def: 1, reach: 9 },
 ];
 STRAINS[0].bite = STRAINS[0].flow = STRAINS[0].def = 1;
 const CRUST = 1, ACID = 2, QUICK = 3;
 // Once in a game a mind can evolve one strain it has grown enough of. The other five forms are then closed to it.
 const FORMS = {
-  reef:    { strain: CRUST, name: 'Reef',    does: 'Your walls grow coral, on themselves and on the ground beside them.' },
-  bastion: { strain: CRUST, name: 'Bastion', does: 'A piece that is mostly Crust stays yours when it is cut off, and never wakes.' },
-  sapper:  { strain: ACID,  name: 'Sapper',  does: 'Your Acid digests rival organs it takes, for three times their price in mineral, and 25 heat each.' },
-  blight:  { strain: ACID,  name: 'Blight',  does: 'Ground your Acid dies on poisons every other mind’s tar for 45 s.' },
-  pack:    { strain: QUICK, name: 'Pack',    does: 'Raiders last 100 s and feed on the tar they burn.' },
-  mimic:   { strain: QUICK, name: 'Mimic',   does: 'Raiders slip through rival tar unharmed, until they are 4 cells from a nucleus.' },
+  reef:    { strain: CRUST, name: 'Reef',    does: 'Your walls grow coral, on themselves and on the ground beside them.', foe: 'Its walls grow coral, so starving it will not work.' },
+  bastion: { strain: CRUST, name: 'Bastion', does: 'A piece that is mostly Crust stays yours when it is cut off, and never wakes.', foe: 'Cutting its walls off will not wake them.' },
+  sapper:  { strain: ACID,  name: 'Sapper',  does: 'Your Acid digests rival organs it takes, for three times their price in mineral, and 25 heat each.', foe: 'Its Acid digests organs, so guard yours.' },
+  blight:  { strain: ACID,  name: 'Blight',  does: 'Ground your Acid dies on poisons every other mind’s tar for 45 s.', foe: 'Do not stand where its Acid died.' },
+  pack:    { strain: QUICK, name: 'Pack',    does: 'Raiders last two and a half times as long, and feed on the tar they burn.', foe: 'Its raiders last longer and feed on you. Keep deep tar at home.' },
+  mimic:   { strain: QUICK, name: 'Mimic',   does: 'Raiders slip through rival tar unharmed, until they are 4 cells from a nucleus.', foe: 'Its raiders slip through your lines, so guard the nucleus itself.' },
 };
 const ALONE = 2; // adaptations a mind can think of by itself; each memory allows one more
 const YOUNG = 120; // seconds a woken piece leaves its kin alone and goes for their enemies, unless it woke vengeful
@@ -479,7 +480,7 @@ function cut(S, k, x0, y0, x1, y1) {
 function letGo(S, k) {
   connect(S); const M = S.minds[k], was = M.pulls.length;
   M.pulls = M.pulls.filter(p => S.raid[p.y * W + p.x] || !reaches(S, k, p));
-  if (M.loose) { S.apart = S.apart || new Uint8Array(N); for (let i = 0; i < N; i++) if (S.o[i] === k && S.d[i] > 0 && !S.raid[i]) S.apart[i] = 1; }
+  if (M.loose) { S.apart = S.apart || new Uint8Array(N); for (let i = 0; i < N; i++) if (S.o[i] === k && S.d[i] > 0) S.apart[i] = 1; }
   return was - M.pulls.length;
 }
 const reaches = (S, k, p) => route(S, k, p).some(i => S.o[i] === k && S.d[i] > 0 && !S.raid[i]);
@@ -494,14 +495,15 @@ function grip(S, k, x, y) {
   return best || { x, y };
 }
 // A cut you made stays open until you pull onto the piece: these are the cells your tar will not creep into meanwhile.
-const shut = new Uint8Array(N);
+const shut = new Uint8Array(N); // the mind it is shut to, plus 100 beside raiders, who may cross it themselves
+const home = (S, j, k) => { for (let e = 0; e < 8; e++) { const q = NB8[j * 8 + e]; if (q >= 0 && S.o[q] === k && !(S.d[q] > 0)) return true; } return false; }; // raiders just let go do not drift straight back
 function keepOpen(S) {
   shut.fill(0); if (!S.apart) return;
   for (const M of S.minds) if (M && M.loose && M.pulls.some(p => fetches(S, M.id, p))) for (let i = 0; i < N; i++) if (S.o[i] === M.id) S.apart[i] = 0;
   let any = false;
   for (let i = 0; i < N; i++) if (S.apart[i]) {
     if (!S.o[i] || !(S.d[i] > 0)) { S.apart[i] = 0; continue; }
-    any = true; for (let e = 0; e < 8; e++) { const j = NB8[i * 8 + e]; if (j >= 0) shut[j] = S.o[i]; }
+    any = true; for (let e = 0; e < 8; e++) { const j = NB8[i * 8 + e]; if (j >= 0 && !(S.raid[i] && shut[j])) shut[j] = S.o[i] + (S.raid[i] ? 100 : 0); }
   }
   if (!any) S.apart = null;
 }
@@ -551,7 +553,7 @@ function throwsStep(S) {
 function land(S, M, E, q) {
   const from = []; let spare = 0, got = 0; for (let i = 0; i < N; i++) if (S.o[i] === M.id && !(S.d[i] > 0) && S.m[i] > THROW.leave) { from.push(i); spare += S.m[i] - THROW.leave; }
   const f = Math.min(1, Math.min(THROW.most, M.mass * THROW.share) / (spare || 1)); for (const i of from) { const a = (S.m[i] - THROW.leave) * f; S.m[i] -= a; got += a; }
-  const on = []; for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) { const i = (q.y + y) * W + q.x + x; if (Math.hypot(x, y) < THROW.r && inside(q.x + x, q.y + y) && S.ter[i] !== ROCK && S.b[i] < 0 && shut[i] !== M.id) on.push(i); } // not where it would bridge a cut
+  const on = []; for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) { const i = (q.y + y) * W + q.x + x; if (Math.hypot(x, y) < THROW.r && inside(q.x + x, q.y + y) && S.ter[i] !== ROCK && S.b[i] < 0 && shut[i] % 100 !== M.id) on.push(i); } // not where it would bridge a cut
   const each = got / (on.length || 1);
   for (const i of on) { // it takes the ground where it is deeper than what is there
     if (S.o[i] === M.id) S.m[i] = Math.min(14, S.m[i] + each);
@@ -603,6 +605,8 @@ function turn(S) {
     for (const i of near.slice(0, T.TURN * DT * 5)) if (!turnCell(S, M, i, p.strain)) break;
     if (p.strain === ACID) gnaw(S, M, p);
   }
+  // a wall nobody tends goes back to plain tar, so that no front is closed for ever. A piece cut off keeps its own.
+  for (let i = 0; i < N; i++) if (S.s[i] === CRUST && S.o[i] && !(S.d[i] > 0) && rnd(S) < 5 * DT / T.CRUMBLE && !S.minds[S.o[i]].pulls.some(p => p.strain === CRUST && p.f[i] <= STRAINS[CRUST].reach + 1)) S.s[i] = 0;
   forms(S);
 }
 // Acid beside rock, where its pull leads on into the rock, eats it away. Twice a second.
@@ -770,7 +774,7 @@ function flow(S) {
         let sum = 0;
         for (let e = 0; e < 4; e++) {
           const j = NB4[i * 4 + e]; drop[e] = 0;
-          if (j < 0 || ter[j] === ROCK || (wall && wall[j] > 0) || hot[j] > 0 || (o[j] && o[j] !== k) || shut[j] === k) continue;
+          if (j < 0 || ter[j] === ROCK || (wall && wall[j] > 0) || hot[j] > 0 || (o[j] && o[j] !== k) || (shut[j] % 100 === k && (!raid[i] || shut[j] === k || (d[i] < 8 && home(S, j, k))))) continue;
           if (f[j] < fi && (o[j] || !claim[j] || claim[j] === k)) { drop[e] = fi - f[j]; sum += drop[e]; }
         }
         if (!sum) continue;
@@ -788,7 +792,7 @@ function flow(S) {
     }
     if (m[i] > T.DEEP && rnd(S) < 0.25) {
       const j = NB4[i * 4 + rint(S, 4)];
-      if (j >= 0 && !o[j] && ter[j] !== ROCK && ter[j] !== BRINE && !(wall && wall[j] > 0) && hot[j] <= 0 && shut[j] !== k && (!claim[j] || claim[j] === k)) {
+      if (j >= 0 && !o[j] && ter[j] !== ROCK && ter[j] !== BRINE && !(wall && wall[j] > 0) && hot[j] <= 0 && shut[j] % 100 !== k && (!claim[j] || claim[j] === k)) {
         claim[j] = k; kind[j] = S.s[i]; delta[i] -= 1.2; delta[j] += 1.2;
       }
     }
@@ -829,7 +833,7 @@ function fight(S) {
       let p = m[i] * T.BITE * DT * (k === 1 && minds[o[j]].line === 1 ? T.RECALL : 1) * (M.tech.caustic ? 1.45 : 1) * (1 + 0.2 * (M.mem.blood || 0)) * (d[i] > 0 && !raid[i] ? 0.5 : 1) * STRAINS[s[i]].bite;
       // tar that is being pulled forward hits harder
       for (const pl of M.pulls) if (pl.f[j] < pl.f[i] || pl.f[i] <= POOL) { p *= 1.7; break; }
-      did(M, 'blood', p); const q = p * defMul[j] * (minds[o[j]].tech.basalt ? 0.75 : 1); hurt[j] += q;
+      did(M, 'blood', p); const q = p * (s[i] === ACID && s[j] === CRUST ? 1 : defMul[j]) * (minds[o[j]].tech.basalt ? 0.75 : 1); hurt[j] += q;
       if (s[i] === ACID || (raid[i] && M.form === 'pack')) fed[i] += q * STRAINS[ACID].feeds;
       if (p > foeP[j]) { foeP[j] = p; foe[j] = k; }
     }
@@ -849,7 +853,7 @@ function fight(S) {
     }
     let from = -1; // the deepest attacker flows in
     for (let e = 0; e < 4; e++) { const i = NB4[j * 4 + e]; if (i >= 0 && o[i] === by && (from < 0 || m[i] > m[from])) from = i; }
-    if (from < 0 || shut[j] === by) { kill(S, j); continue; } // tar won in a fight does not bridge a cut you are keeping open
+    if (from < 0 || (shut[j] % 100 === by && !raid[from])) { kill(S, j); continue; } // tar won in a fight does not bridge a cut you are keeping open
     const q = m[from] * 0.4; m[from] -= q; m[j] = Math.max(T.MIN * 1.5, q); o[j] = by; d[j] = 0; if (s[j] === ACID && minds[was].form === 'blight') blight(S, j, was);
     s[j] = raid[from] ? QUICK : s[from] > CRUST && pay(minds[by]) ? s[from] : 0; raid[j] = raid[from]; if (raid[from]) d[j] = d[from];
     if (b && s[from] === ACID && minds[by].form === 'sapper') {
@@ -1095,7 +1099,7 @@ function connect(S) {
     if (M.tech.roots) for (let again = true; again;) {
       again = false;
       for (let i = 0; i < N && !again; i++) {
-        if (o[i] !== M.id || mark[i]) continue;
+        if (o[i] !== M.id || mark[i] || S.raid[i]) continue; // raiders are loose until they touch you
         for (let y = -4; y <= 4 && !again; y++) for (let x = -4; x <= 4; x++) {
           if (x * x + y * y > 25 || !inside(X(i) + x, Y(i) + y)) continue;
           const j = (Y(i) + y) * W + X(i) + x;
@@ -1209,11 +1213,12 @@ function plan(S, k, F) {
 // Cuts loose the Quick around a spot, so that it can travel on its own
 function release(S, k, x, y) {
   const nuc = getB(S, S.minds[k].nuc), body = [], ring = [];
-  for (let b = -7; b <= 7; b++) for (let a = -7; a <= 7; a++) { const r = Math.hypot(a, b); if (r > 6.3 || !inside(x + a, y + b)) continue; const i = (y + b) * W + x + a; if (S.o[i] !== k || S.d[i] > 0) continue; (r > 5 ? ring : body).push(i); }
+  for (let b = -7; b <= 7; b++) for (let a = -7; a <= 7; a++) { const r = Math.hypot(a, b); if (r > 6.3 || !inside(x + a, y + b)) continue; const i = (y + b) * W + x + a; if (S.o[i] !== k || S.d[i] > 0) continue; (r > 4.6 ? ring : body).push(i); }
   if (body.length < 20 || body.filter(i => S.s[i] === QUICK).length < body.length * 0.7) return { err: 'There is not enough Quick here. Pull Quick here until the pool is full.' };
   if (Math.hypot(nuc.x - x, nuc.y - y) < 8) return { err: 'Too close to your nucleus.' };
   for (const i of ring) if (S.b[i] < 0) { S.m[S.o[i] === k ? body[i % body.length] : i] += S.m[i] * 0.5; kill(S, i); S.hot[i] = Math.max(S.hot[i], 1.5); }
-  letGo(S, k); return { ok: true, n: body.length };
+  for (const i of body) S.raid[i] = 1;
+  const M = S.minds[k]; M.pulls = M.pulls.filter(p => Math.hypot(p.x - x, p.y - y) > 7); letGo(S, k); return { ok: true, n: body.length }; // the pull that made the pool has done its work
 }
 const atPeace = (S, A, B) => A.line === B.line && [A, B].some(M => M.parent && M.temper !== 'vengeful' && S.t - M.born < YOUNG);
 function think(S, k) {

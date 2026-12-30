@@ -5,6 +5,7 @@ const { W, H, N, ROCK, BRINE, VENT, LODE } = Sim;
 
 // index = mind id. You are the sheen of oil on water; every other mind gets its own.
 const COLORS = ['#000000', '#5fe3cf', '#ff4a64', '#ffc21f', '#b98bff', '#8fd14a', '#ff8a3d', '#f4f1ff', '#ff7ad1'];
+const STRAIN = [null, '#e8d3a8', '#c6f24a', '#cfe9ff'];
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 
 const VS = `#version 300 es
@@ -113,10 +114,10 @@ void main(){
   vec2 q=p+.30*vec2(noise(p*1.5+uTime*.10)-.5,noise(p*1.5+40.-uTime*.09)-.5);
   // which mind owns this pixel
   ivec2 b=ivec2(floor(q)); vec2 f=q-vec2(b)-.5; vec3 wx=wts(f.x), wy=wts(f.y);
-  float by[9]; for(int i=0;i<9;i++) by[i]=0.; float d=0., drift=0., depth=0.;
+  float by[9]; for(int i=0;i<9;i++) by[i]=0.; float d=0., drift=0., depth=0.; vec3 kin=vec3(0);
   for(int y=0;y<3;y++) for(int x=0;x<3;x++){
     vec4 c=F(b+ivec2(x-1,y-1)); float w=wx[x]*wy[y], v=w*cov(c.r); int o=int(c.g*255.+.5);
-    if(o>0&&o<9) by[o]+=v; d+=v; drift+=w*c.b; depth+=w*c.r;
+    if(o>0&&o<9) by[o]+=v; d+=v; int sk=int(c.a*255./60.+.5); if(sk>0) kin[sk-1]+=v; drift+=w*c.b; depth+=w*c.r;
   }
   int own=0; float hi=0., lo=0.; for(int i=1;i<9;i++){ if(by[i]>hi){lo=hi;hi=by[i];own=i;} else if(by[i]>lo) lo=by[i]; }
   float edge=smoothstep(TH-.015,TH+.015,d);
@@ -147,6 +148,18 @@ void main(){
     // thin tar is a brown film you can see the ground through, firm tar is black, deep tar glows from inside
     tc=mix(tc,col*vec3(.46,.35,.28)+tc*.30,thin*.80);
     tc+=oc*deep*(.17+.05*sin(uTime*1.6+n0*9.)); tc=mix(tc,oc,iso*.75);
+    kin/=max(d,.01);
+    if(kin.x>.05){ // Crust: set plates with dark seams
+      float a1=9.,a2=9.; vec2 v=p*1.25, vi=floor(v); for(int y=-1;y<2;y++) for(int x=-1;x<2;x++){ vec2 o=vi+vec2(x,y); float dd=length(o+.15+.7*hash2(o)-v); if(dd<a1){a2=a1;a1=dd;} else if(dd<a2) a2=dd; }
+      vec3 pl=mix(vec3(.78,.68,.52),vec3(.93,.86,.70),noise(p*2.3))*(.75+.35*n.z); pl=mix(pl,oc,.16); tc=mix(tc,mix(vec3(.07,.05,.06),pl,smoothstep(.03,.13,a2-a1)),smoothstep(.25,.6,kin.x)*.88);
+    }
+    if(kin.y>.05){ // Acid: lit from below, with bubbles
+      float k=smoothstep(.25,.6,kin.y); tc=mix(tc,vec3(.42,.56,.06)*(.55+.6*n0)+tc*.55,k*.62);
+      vec2 v=p*1.7+vec2(0.,uTime*.12), vi=floor(v); vec2 h=hash2(vi); float life=fract(uTime*(.25+.3*h.x)+h.y), rr=.34*life, l=length(v-vi-.5-(h-.5)*.4); tc=mix(tc,vec3(.86,1.,.42),k*smoothstep(.07,.0,abs(l-rr))*(1.-life));
+    }
+    if(kin.z>.05){ // Quick: thin bright streaks that run
+      float k=smoothstep(.25,.6,kin.z), wv=q.y*2.6+1.3*noise(q*.7+uTime*.2)+.6*sin(q.x*.8), st=smoothstep(.13,.0,abs(fract(wv)-.5)), run=smoothstep(.35,.9,noise(vec2(q.x*.8-uTime*2.4,floor(wv)*3.7))); tc=mix(tc,vec3(.81,.93,1.),k*st*(.18+.75*run));
+    }
     if(uDepth>0.){ float solid=1.-smoothstep(FIRM-.12,FIRM+.12,mm); vec3 dv=mix(mix(oc*.42,vec3(.05,.06,.09),.35),vec3(.90,.84,.74),solid); dv=mix(dv,mix(oc,vec3(1.),.12),deep); tc=mix(tc,dv+(tc-.1)*.10,uDepth*.94); }
     float rim=smoothstep(TH+.10,TH+.02,d); tc=mix(tc,oc,rim*.75);
     if(lo>.02){ float se=smoothstep(.16,.0,(hi-lo)/max(d,.01)); tc=mix(tc,vec3(1.,.93,.80),se*(.65+.35*sin(uTime*9.+n0*20.))); }
@@ -207,7 +220,7 @@ class View {
     for (let i = 0; i < N; i++) {
       if (S.o[i]) ro[i] = S.o[i];
       rm[i] += (S.m[i] - rm[i]) * k; if (rm[i] < 0.01) rm[i] = 0;
-      const p = i * 4; f[p] = Math.min(255, rm[i] / 14 * 255 + (rm[i] > 0.1 ? 1 : 0)); f[p + 1] = ro[i]; f[p + 2] = S.d[i] > 0 ? 255 : 0;
+      const p = i * 4; f[p] = Math.min(255, rm[i] / 14 * 255 + (rm[i] > 0.1 ? 1 : 0)); f[p + 1] = ro[i]; f[p + 2] = S.d[i] > 0 && !S.raid[i] ? 255 : 0; f[p + 3] = S.s[i] * 60;
       t[p] = S.ter[i]; t[p + 1] = Math.min(255, S.org[i] / 12 * 255); t[p + 2] = Math.min(255, S.ore[i] / Sim.T.ORE * 255); t[p + 3] = Math.min(255, Math.max(0, S.hot[i]) * 110);
     }
     if (this.gl) {
@@ -294,6 +307,7 @@ class View {
     }
     for (let i = 0; i < N; i++) if (this.rm[i] > 0.1) dot(i, 0.78, COLORS[this.ro[i]]);
     for (let i = 0; i < N; i++) if (this.rm[i] > 0.1) dot(i, 0.66, S.d[i] > 0 ? '#4b454f' : (depth ? ['#e6d6bd', '#1f4a4a', '#5fe3cf'] : ['#6a574c', '#17131c', '#1d4641'])[Sim.level(this.rm[i])]);
+    for (let i = 0; i < N; i++) if (this.rm[i] > 0.1 && S.s[i]) dot(i, 0.26, STRAIN[S.s[i]]);
   }
 
   drawOver(S, ui, t, dt) {
@@ -382,15 +396,15 @@ class View {
         c.fillStyle = '#0d0b12'; c.beginPath(); c.arc(p.x, p.y, 16, 0, 7); c.fill();
         c.lineWidth = 4; c.strokeStyle = '#3b3644'; c.beginPath(); c.arc(p.x, p.y, 13, 0, 7); c.stroke(); // how full its pool is
         c.strokeStyle = foe ? '#ff4a64' : COLORS[1]; c.beginPath(); c.arc(p.x, p.y, 13, -1.57, -1.57 + 6.283 * Math.min(1, pl.fill / 0.85)); c.stroke();
-        text(c, pl.n, p.x, p.y + 1, 14, '#fff');
+        text(c, pl.n, p.x, p.y + 1, 14, STRAIN[pl.strain] || '#fff'); if (pl.strain) { c.strokeStyle = STRAIN[pl.strain]; c.lineWidth = 2; c.beginPath(); c.arc(p.x, p.y, 17.5, 0, 7); c.stroke(); }
         if (full && !drag) label(c, { x: p.x, y: p.y + 29 }, foe ? 'Fighting' : 'Full', '#0d0b12', '#f3ead6');
         if (n === next || (ui.hoverPull === n && !drag)) { c.strokeStyle = '#f3ead6'; c.lineWidth = 2; c.setLineDash([4, 4]); c.beginPath(); c.arc(p.x, p.y, 21, 0, 7); c.stroke(); c.setLineDash([]); }
       });
     }
 
-    for (const q of S.pieces) { if (q.owner !== 1) continue; const p = P(q.x, q.y); // time left before it is someone else
+    for (const q of S.pieces) { if (q.owner !== 1 || q.held) continue; const p = P(q.x, q.y); // time left before it is someone else
       c.lineWidth = 9; c.strokeStyle = '#0d0b12'; c.beginPath(); c.arc(p.x, p.y, 24, 0, 7); c.stroke();
-      c.lineWidth = 5; c.strokeStyle = q.left < 5 ? '#ff4a64' : '#ffc21f'; c.beginPath(); c.arc(p.x, p.y, 24, -1.57, -1.57 + 6.283 * Math.max(0, q.left / q.grace)); c.stroke();
+      c.lineWidth = 5; c.strokeStyle = q.left < 5 ? '#ff4a64' : q.raid ? STRAIN[3] : '#ffc21f'; c.beginPath(); c.arc(p.x, p.y, 24, -1.57, -1.57 + 6.283 * Math.max(0, q.left / q.grace)); c.stroke();
       c.fillStyle = '#0d0b12'; c.beginPath(); c.arc(p.x, p.y, 19, 0, 7); c.fill(); text(c, Math.max(0, Math.ceil(q.left)), p.x, p.y + 1, 18, '#fff'); }
 
     // what a young piece sends you, on its way to your nucleus
@@ -451,6 +465,8 @@ function glyph(c, type, r, t, col) {
     ring(r * 0.85); c.globalAlpha *= 0.6; ring(r * 0.52); c.globalAlpha /= 0.6; ring(r * 0.2, true);
   } else if (type === 'throw') {
     c.beginPath(); c.arc(-r * 0.15, r * 0.75, r * 1.05, Math.PI * 1.12, Math.PI * 1.88); c.stroke(); c.fillStyle = col; c.beginPath(); c.arc(r * 0.1, -r * 0.4, r * 0.32, 0, 7); c.fill(); c.beginPath(); c.arc(r * 0.78, r * 0.62, r * 0.2, 0, 7); c.stroke();
+  } else if (type === 'release') { // three darts, loose from the body
+    c.strokeStyle = col; c.beginPath(); c.arc(-r * 1.05, 0, r * 0.62, -1.2, 1.2); c.stroke(); c.fillStyle = '#cfe9ff'; for (const [x, y] of [[0.05, -0.5], [0.45, 0], [0.05, 0.5]]) { c.beginPath(); c.moveTo(r * (x + 0.42), r * y); c.lineTo(r * (x - 0.22), r * (y - 0.2)); c.lineTo(r * (x - 0.08), r * y); c.lineTo(r * (x - 0.22), r * (y + 0.2)); c.closePath(); c.fill(); }
   } else if (type === 'cut') {
     c.lineWidth = r * 0.34; c.strokeStyle = bone; c.beginPath(); c.moveTo(-r * 0.9, r * 0.3); c.lineTo(-r * 0.22, r * 0.08); c.moveTo(r * 0.22, -r * 0.08); c.lineTo(r * 0.9, -r * 0.3); c.stroke();
     c.lineWidth = r * 0.15; c.strokeStyle = '#ff4a64'; c.beginPath(); c.moveTo(-r * 0.3, -r * 0.8); c.lineTo(r * 0.3, r * 0.8); c.stroke();
