@@ -13,7 +13,7 @@ const node = typeof module !== 'undefined' && module.exports, Sim = node ? requi
 const { W, N, X, Y, T } = Sim;
 
 const nuc = (S, k) => Sim.getB(S, S.minds[k].nuc), foes = S => S.minds.filter(m => m && m.alive && m.id !== 1), top = S => foes(S).sort((a, b) => b.mass - a.mass)[0];
-const close = S => { const r = S.minds[1].mass / (Math.max(0, ...foes(S).map(m => m.mass)) + 1); return r > 0.7 && r < 1.4; }, // neither of you is well ahead
+const close = S => { const r = S.minds[1].mass / (Math.max(0, ...foes(S).map(m => m.mass)) + 1); return r > 0.5 && r < 1.4; }, // in reach of each other. Which of these is really open is weighed below
   kin = S => foes(S).filter(m => m.line === 1), mine = S => S.pieces.filter(p => p.owner === 1).sort((a, b) => b.n - a.n)[0], held = S => S.minds[1].cells / S.land;
 function gap(S, k) { // how close your tar is to mind k, in cells, and where
   const a = [], b = []; for (let i = 0; i < N; i++) if (S.o[i] === 1) a.push(i); else if (S.o[i] === k) b.push(i);
@@ -59,7 +59,7 @@ Object.assign(root, { STAGES, open, unpack });
 /* ---------- capture ----------
  * A checkpoint on a planet has to be open: something you can win and something you can lose. So the moment is looked for in many
  * games, each one found is played on by two scripted players, and the one whose results are nearest to even is kept. */
-const TRIES = 24, WANT = 5, ON = 600; // games looked through, moments weighed for each checkpoint, seconds each is played on
+const TRIES = 24, WANT = 8, ON = 600, EVEN = 0.1; // games looked through, moments weighed at most, seconds each is played on, and how near to a half is near enough
 function capture(g, seed) {
   const P = require('./play.js'), C = require('./town.js'), town = g.from.n != null;
   const S = town ? C.newChapter(g.from.n, 'standard', g.from.mem) : Sim.newGame(seed, 'standard'); if (town) S.r = (S.r + seed * 7919) | 0;
@@ -86,7 +86,7 @@ if (node && require.main === module) {
   // each worker takes the next game of the first checkpoint that still wants one
   const at = new Map(todo.map(g => [g, { seed: 1, found: [] }])), town = g => g.from.n != null;
   const next = async () => { for (;;) {
-    const g = todo.find(g => { const q = at.get(g); return q.found.length < (town(g) ? 1 : WANT) && q.seed <= (town(g) ? 4 : TRIES); }); if (!g) return;
+    const g = todo.find(g => { const q = at.get(g); return q.found.length < (town(g) ? 1 : WANT) && !q.found.some(r => Math.abs(r.even - 0.5) <= EVEN) && q.seed <= (town(g) ? 4 : TRIES); }); if (!g) return;
     const q = at.get(g), r = await play(g.id, q.seed++, town(g) ? 0 : 6); if (r) { q.found.push(r); console.log(`${g.id.padEnd(9)} seed ${r.seed}, ${Math.floor(r.t / 60)} min ${r.t % 60} s${town(g) ? '' : `, comes out at ${r.even.toFixed(2)}`}`); }
   } };
   Promise.all(Array.from({ length: jobs }, next)).then(() => {
