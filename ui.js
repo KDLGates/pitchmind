@@ -301,7 +301,7 @@ const coreNear = p => { let to = null, bd = Math.max(THROW.r, 26 / view.cam.z); 
 function pullAt(p) {
   const n = pullNear(p);
   if (n >= 0) { Sim.clearPull(S, 1, n); tone(120, 0.12, { to: 1.5 }); }
-  else { const r = Sim.setPull(S, 1, p.x, p.y); if (r.err) { sfx.no(); flashHint(r.err); } else sfx.pull(); }
+  else { const g = Sim.grip(S, 1, p.x, p.y), r = Sim.setPull(S, 1, g.x, g.y); if (r.err) { sfx.no(); flashHint(r.err); } else sfx.pull(); }
   routes(); preview(); hud();
 }
 function routes() { ui.routes.clear(); for (const p of S.minds[1].pulls) ui.routes.set(p.n, Object.assign(Sim.route(S, 1, p), { x: p.x, y: p.y })); }
@@ -363,7 +363,7 @@ const up = e => {
   if (had > 1 || e.type === 'pointercancel') { ui.cut = null; return; }
   const p = view.toMap(e.clientX, e.clientY);
   if (d.cut) { const c = ui.cut; ui.cut = null; if (d.moved && Sim.cut(S, 1, c.x0, c.y0, p.x, p.y)) { if (Sim.letGo(S, 1)) { routes(); flashHint('Your pull into that piece has let go, so that it stays cut.', true); } tone(700, 0.12, { to: 0.3, type: 'square', v: 0.04 }); tool = 'pull'; } else if (d.moved) flashHint('That line crosses none of your tar.'); hud(); }
-  else if (d.pull >= 0 && d.moved) { const r = Sim.movePull(S, 1, d.pull, p.x, p.y); if (r.err) { sfx.no(); flashHint(r.err); } else sfx.pull(); routes(); hud(); }
+  else if (d.pull >= 0 && d.moved) { const g = Sim.grip(S, 1, p.x, p.y), r = Sim.movePull(S, 1, d.pull, g.x, g.y); if (r.err) { sfx.no(); flashHint(r.err); } else sfx.pull(); routes(); hud(); }
   else if (!d.moved && d.b !== 1) act(p, d.b === 2);
   preview();
 };

@@ -97,10 +97,10 @@ const HUSK = {
 // A mind cannot change itself. Only what has lived apart from it can, so these are earned by woken pieces
 // from what they actually do, and become yours when you take the piece back. Up to three of each.
 const MEMORY = {
-  feast: { name: 'Appetite',  need: 220, deed: 'eats 220 worth of coral and ore', does: 'You eat 30% faster.' },
-  far:   { name: 'Wandering', need: 220, deed: 'spreads over 220 more cells',     does: 'Your tar flows 20% faster.' },
-  blood: { name: 'Cruelty',   need: 130, deed: 'burns away 130 of others’ tar',   does: 'You do 20% more damage.' },
-  hunt:  { name: 'Stalking',  need: 3,   deed: 'eats 3 shears',                   does: 'Shears bite you 30% less.' },
+  feast: { name: 'Appetite',  need: 130, deed: 'eats 130 worth of coral and ore', does: 'You eat 30% faster.' },
+  far:   { name: 'Wandering', need: 180, deed: 'spreads over 180 more cells',     does: 'Your tar flows 20% faster.' },
+  blood: { name: 'Cruelty',   need: 110, deed: 'burns away 110 of others’ tar',   does: 'You do 20% more damage.' },
+  hunt:  { name: 'Stalking',  need: 2,   deed: 'eats 2 shears',                   does: 'Shears bite you 30% less.' },
   scar:  { name: 'Grief',     need: 15,  deed: 'loses over half of itself and lives 15 s', does: 'Your severed pieces stay loyal 6 s longer.' },
   ember: { name: 'Ember',     need: 60,  deed: 'loses 60 tar to fire and lives',  does: 'Fire burns you 30% less.', town: true },
   crown: { name: 'Dominion',  need: 1,   deed: 'takes another mind',              does: 'You have one more pull.' },
@@ -479,14 +479,19 @@ function cut(S, k, x0, y0, x1, y1) {
 function letGo(S, k) {
   connect(S); const M = S.minds[k], was = M.pulls.length;
   M.pulls = M.pulls.filter(p => S.raid[p.y * W + p.x] || !reaches(S, k, p));
-  if (M.loose) { S.apart = S.apart || new Uint8Array(N); for (let i = 0; i < N; i++) if (S.o[i] === k && S.d[i] > 0) S.apart[i] = 1; }
+  if (M.loose) { S.apart = S.apart || new Uint8Array(N); for (let i = 0; i < N; i++) if (S.o[i] === k && S.d[i] > 0 && !S.raid[i]) S.apart[i] = 1; }
   return was - M.pulls.length;
 }
 const reaches = (S, k, p) => route(S, k, p).some(i => S.o[i] === k && S.d[i] > 0 && !S.raid[i]);
-// Is this pull on a severed piece, or right beside it? One that only passes by does not count.
-function fetches(S, k, p) {
-  for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if (inside(p.x + x, p.y + y)) { const i = (p.y + y) * W + p.x + x; if (S.o[i] === k && S.d[i] > 0) return true; }
-  return false;
+// Is this pull on a severed piece? One that only lands beside it, or passes it, does not count.
+const fetches = (S, k, p) => { const i = p.y * W + p.x; return S.o[i] === k && S.d[i] > 0 && !S.raid[i]; };
+// Where a hand means to pull: a click right beside a severed piece, or on the count over it, is a pull onto the piece.
+function grip(S, k, x, y) {
+  let best = null, d = 1.5; const over = S.pieces.some(p => p.owner === k && Math.hypot(p.x - x, p.y - y) < 2.5) ? 9 : d;
+  for (let v = (y | 0) - 9; v <= (y | 0) + 9; v++) for (let u = (x | 0) - 9; u <= (x | 0) + 9; u++) if (inside(u, v)) {
+    const i = v * W + u; if (S.o[i] !== k || !(S.d[i] > 0)) continue; const e = Math.hypot(u + 0.5 - x, v + 0.5 - y); if (e < (best ? d : over)) { d = e; best = { x: u, y: v }; }
+  }
+  return best || { x, y };
 }
 // A cut you made stays open until you pull onto the piece: these are the cells your tar will not creep into meanwhile.
 const shut = new Uint8Array(N);
@@ -546,7 +551,7 @@ function throwsStep(S) {
 function land(S, M, E, q) {
   const from = []; let spare = 0, got = 0; for (let i = 0; i < N; i++) if (S.o[i] === M.id && !(S.d[i] > 0) && S.m[i] > THROW.leave) { from.push(i); spare += S.m[i] - THROW.leave; }
   const f = Math.min(1, Math.min(THROW.most, M.mass * THROW.share) / (spare || 1)); for (const i of from) { const a = (S.m[i] - THROW.leave) * f; S.m[i] -= a; got += a; }
-  const on = []; for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) { const i = (q.y + y) * W + q.x + x; if (Math.hypot(x, y) < THROW.r && inside(q.x + x, q.y + y) && S.ter[i] !== ROCK && S.b[i] < 0) on.push(i); }
+  const on = []; for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) { const i = (q.y + y) * W + q.x + x; if (Math.hypot(x, y) < THROW.r && inside(q.x + x, q.y + y) && S.ter[i] !== ROCK && S.b[i] < 0 && shut[i] !== M.id) on.push(i); } // not where it would bridge a cut
   const each = got / (on.length || 1);
   for (const i of on) { // it takes the ground where it is deeper than what is there
     if (S.o[i] === M.id) S.m[i] = Math.min(14, S.m[i] + each);
@@ -765,7 +770,7 @@ function flow(S) {
         let sum = 0;
         for (let e = 0; e < 4; e++) {
           const j = NB4[i * 4 + e]; drop[e] = 0;
-          if (j < 0 || ter[j] === ROCK || (wall && wall[j] > 0) || hot[j] > 0 || (o[j] && o[j] !== k) || (shut[j] === k && !raid[i])) continue;
+          if (j < 0 || ter[j] === ROCK || (wall && wall[j] > 0) || hot[j] > 0 || (o[j] && o[j] !== k) || shut[j] === k) continue;
           if (f[j] < fi && (o[j] || !claim[j] || claim[j] === k)) { drop[e] = fi - f[j]; sum += drop[e]; }
         }
         if (!sum) continue;
@@ -844,7 +849,7 @@ function fight(S) {
     }
     let from = -1; // the deepest attacker flows in
     for (let e = 0; e < 4; e++) { const i = NB4[j * 4 + e]; if (i >= 0 && o[i] === by && (from < 0 || m[i] > m[from])) from = i; }
-    if (from < 0) { kill(S, j); continue; }
+    if (from < 0 || shut[j] === by) { kill(S, j); continue; } // tar won in a fight does not bridge a cut you are keeping open
     const q = m[from] * 0.4; m[from] -= q; m[j] = Math.max(T.MIN * 1.5, q); o[j] = by; d[j] = 0; if (s[j] === ACID && minds[was].form === 'blight') blight(S, j, was);
     s[j] = raid[from] ? QUICK : s[from] > CRUST && pay(minds[by]) ? s[from] : 0; raid[j] = raid[from]; if (raid[from]) d[j] = d[from];
     if (b && s[from] === ACID && minds[by].form === 'sapper') {
@@ -1331,5 +1336,5 @@ const residue = {
 };
 const inner = { residue, taste, rnd, pick, distField, kill, did, defMul, NB4, NB8, perish, repath, clearMind, setTown(t) { town = t; } }; // for town.js
 Object.assign(root, { inner, W, H, N, DT, INF, GROUND, ROCK, BRINE, VENT, LODE, T, STRAINS, FORMS, CRUST, ACID, QUICK, DIFF, FACILITIES, STOKE, TECH, PAIRS, OTHER, HUSK, MEMORY, LESSON, YOUNG, HOME, TEMPERS, THROW, X, Y, inside, line,
-  newGame, newLesson, regrow, letGo, learning, sends, lessons, level, step, setPull, setStrain, movePull, clearPull, nextMove, route, maxPulls, stoke, dissolve, refund, useHusk, heir, thoughts, temperOf, atPeace, cost, canPlace, build, canResearch, research, cut, throwCost, canThrow, throwTar, release, canEvolve, evolve, ripe, addQuake, weakLinks, count, getB, save, load });
+  newGame, newLesson, regrow, letGo, grip, learning, sends, lessons, level, step, setPull, setStrain, movePull, clearPull, nextMove, route, maxPulls, stoke, dissolve, refund, useHusk, heir, thoughts, temperOf, atPeace, cost, canPlace, build, canResearch, research, cut, throwCost, canThrow, throwTar, release, canEvolve, evolve, ripe, addQuake, weakLinks, count, getB, save, load });
 })(typeof module !== 'undefined' && module.exports ? module.exports : (window.Sim = {}));
