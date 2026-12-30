@@ -169,7 +169,7 @@ const num = v => Math.floor(v).toLocaleString('en-US');
 const HINTS = {
   pull: () => { const n = Sim.maxPulls(S, 1), P = S.minds[1].pulls, k = Sim.nextMove(S, 1); return k < 0 ? 'Click where you want your tar to flow. It is drawn from the rest of you, and stays until you move or drop the pull.' : `Click new ground to move pull ${P[k].n}${P[k].fill > 0.85 ? ', which is full' : ''}. To move a different one, drag it. To drop one, click it.`; },
   cut: () => `Drag across your own tar to cut a piece loose. While it is young it sends you tar, more the bigger it is. After ${YOUNG} s it turns on you, just as big.`,
-  throw: () => { const err = Sim.canThrow(S, 1); return err || `Click another mind’s nucleus. Up to ${THROW.most} of your tar lands around it in ${THROW.air} s, over anything in the way, cut off from you. Keep a pull on that nucleus and it hits harder. Costs ${num(Sim.throwCost(S, 1))} mineral, and ${THROW.more} more each time.`; },
+  throw: () => { const err = Sim.canThrow(S, 1); return err || `Click another mind’s nucleus: up to ${THROW.most} tar lands around it in ${THROW.air} s, cut off from you. A pull there makes it hit harder. ${num(Sim.throwCost(S, 1))} mineral, and ${THROW.more} more each time.`; },
   kin: () => 'What your lost pieces are learning, and what you have already brought home.',
   adapt: () => 'Lasting changes, grown in pairs: taking one turns the other down.',
 };
