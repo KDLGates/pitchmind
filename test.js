@@ -191,6 +191,10 @@ check('Mimic raiders pass through rival tar unharmed', () => {
   const go = form => { const { S, n } = evolved(form); front(S, n, 9); for (let y = -3; y <= 3; y++) for (let x = 27; x <= 33; x++) { const i = at(n.x + x, n.y + y); S.ter[i] = 0; S.o[i] = S.m[i] = S.org[i] = S.ore[i] = 0; } paint(S, 1, QUICK, x => x >= n.x + 13); G.cut(S, 1, n.x + 9, n.y - 3, n.x + 9, n.y + 3); G.letGo(S, 1); S.minds[1].pulls = []; G.setPull(S, 1, n.x + 31, n.y); let past = false; for (let t = 0; t < 10 && !past; t++) { run(S, 1); for (let y = -4; y <= 4; y++) for (let x = 27; x <= 34; x++) if (S.o[at(n.x + x, n.y + y)] === 1) past = true; } return past; };
   assert(go('mimic'), 'through'); assert(!go(null), 'and nobody else is');
 });
+check('a nucleus is never strained, so a siege of Acid can end', () => {
+  const { S, n } = bridged(); S.minds[1].min = 9000; S.t = 300; paint(S, 1, ACID, () => false); G.setPull(S, 1, n.x + 2, n.y, ACID); run(S, 20);
+  assert(S.s.some((q, i) => q === ACID && S.o[i] === 1), 'nothing turned'); assert.strictEqual(S.s[n.i], 0);
+});
 check('strains and forms survive a save', () => { const { S, n } = evolved('reef'); paint(S, 1, ACID, x => x >= n.x + 14); G.setPull(S, 1, n.x + 17, n.y, ACID); const L = G.load(JSON.parse(JSON.stringify(G.save(S)))); assert.deepEqual([...L.s], [...S.s]); assert.equal(L.minds[1].pulls[0].strain, ACID); assert.equal(L.minds[1].form, 'reef'); run(L, 1); });
 check('fresh ore feeds a digester for more than four minutes, then runs out', () => {
   const { S, n } = bridged(), a = at(n.x + 4, n.y); grown(S, 1, 'digester', at(n.x + 3, n.y)); S.ore[a] = G.T.ORE; const eat = G.T.EAT_ORE * 2.5;

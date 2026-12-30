@@ -345,7 +345,7 @@ function nameFor(S) {
 function placeNucleus(S, k, i) {
   const old = S.b[i]; if (old >= 0) removeBuilding(S, old);
   const b = { id: S.nextB++, type: 'nucleus', i, x: X(i), y: Y(i), owner: k, prog: 1, hp: 60, cd: 0 };
-  S.buildings.push(b); S.b[i] = b.id; S.minds[k].nuc = b.id; S.m[i] = Math.max(S.m[i], 5);
+  S.buildings.push(b); S.b[i] = b.id; S.minds[k].nuc = b.id; S.m[i] = Math.max(S.m[i], 5); if (S.s) S.s[i] = 0;
 }
 const getB = (S, id) => S.buildings.find(b => b.id === id);
 function removeBuilding(S, id) {
@@ -587,14 +587,14 @@ function aura(S) {
 const floorOf = M => Math.max(T.SPARE, M.hold || 0); // rivals keep some back for dearer things
 function pay(M) { if (M.min - T.STRAIN < floorOf(M)) return false; M.min -= T.STRAIN; M.gain.min -= T.STRAIN; M.strained = (M.strained || 0) + 1; return true; }
 // Each pull with a strain turns the tar around it, nearest first, for as long as there is mineral to spare.
-function turnCell(S, M, i, strain) { if (!pay(M)) return false; S.s[i] = strain; const t = M.turned2 = M.turned2 || [0, 0, 0, 0]; t[strain]++; return true; }
+function turnCell(S, M, i, strain) { if (S.b[i] === M.nuc || !pay(M)) return false; S.s[i] = strain; const t = M.turned2 = M.turned2 || [0, 0, 0, 0]; t[strain]++; return true; }
 function turn(S) {
   if (S.tick % 5) return;
   for (const M of S.minds) if (M && M.alive) for (const p of M.pulls) {
     if (!p.strain) continue;
     const near = [], r = STRAINS[p.strain].reach, nuc = getB(S, M.nuc);
     for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (inside(p.x + x, p.y + y)) {
-      const i = (p.y + y) * W + p.x + x; if (S.o[i] !== M.id || S.d[i] > 0 || S.s[i] === p.strain || p.f[i] > r) continue;
+      const i = (p.y + y) * W + p.x + x; if (S.o[i] !== M.id || S.d[i] > 0 || S.s[i] === p.strain || p.f[i] > r || i === nuc.i) continue; // a nucleus is always plain, or an Acid one could feed on a siege for ever
       if (p.strain === CRUST && Math.hypot(X(i) - nuc.x, Y(i) - nuc.y) < 3.5) continue; // a nucleus walled in would choke
       if (M.pulls.some(q => q !== p && q.strain && q.strain !== p.strain && q.f[i] <= p.f[i])) continue; // that one is another pull's to turn
       near.push(i);
