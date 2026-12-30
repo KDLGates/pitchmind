@@ -70,6 +70,36 @@ check('taking a nucleus folds that mind into yours', () => {
   for (let t = 0; t < 1200 && R.alive; t++) { S.m[n.i] = 10; for (const i of [n.i + 1, n.i + 2]) S.m[i] = 10; G.step(S); }
   assert(!R.alive); assert.equal(S.o[r.i], 1);
 });
+// Two minds facing each other late in the game, with mineral to spend
+function late() {
+  const S = quiet(G.newGame(5, 'standard')), n = nucOf(S, 1), r = nucOf(S, 2); S.t = G.THROW.from + 1; S.minds[1].min = 5000;
+  for (let i = 0; i < G.N; i++) if (S.o[i] === 1 || (S.ter[i] !== G.ROCK && Math.hypot(G.X(i) - n.x, G.Y(i) - n.y) < 7)) { S.o[i] = 1; S.m[i] = 10; } G.step(S); return { S, n, r };
+}
+check('a throw waits for its minute, its price and its target', () => {
+  const { S } = late(), M = S.minds[1]; assert.equal(G.canThrow(S, 1, 2), null);
+  S.t = G.THROW.from - 5; assert(/minute 8/.test(G.canThrow(S, 1, 2))); S.t = G.THROW.from + 1;
+  M.min = 999; assert(/mineral/.test(G.canThrow(S, 1, 2))); M.min = 5000; assert(G.throwTar(S, 1, 1).err); assert(G.throwTar(S, 1, 5).err);
+  S.minds[2].close = true; assert(/on your side/.test(G.canThrow(S, 1, 2))); S.minds[2].close = false;
+  assert(G.throwTar(S, 1, 2).ok); assert.equal(M.min, 4000); assert.equal(G.throwCost(S, 1), 1500); assert(/in the air/.test(G.canThrow(S, 1, 2)));
+});
+check('thrown tar gives its warning, then lands round the nucleus, cut off, and takes no more than it carries', () => {
+  const { S, r } = late(); S.minds[2].think = 1e9; G.throwTar(S, 1, 2); run(S, 6.5); assert.equal(S.o[r.i + 2], 2); for (let i = 0; i < G.N; i++) if (S.o[i] === 1) S.s[i] = 2; const before = S.minds[1].mass, theirs = S.minds[2].mass; run(S, 0.8);
+  assert.equal(S.o[r.i + 2], 1); assert.equal(S.s[r.i + 2], 0, 'it lands plain'); assert(S.pieces.some(p => p.owner === 1)); assert(before - S.minds[1].mass < G.THROW.most + 5); assert(S.minds[1].mass + S.minds[1].loose * 14 > 0 && S.minds[2].mass < theirs);
+  assert(S.ev.some(e => e.k === 'thrown' && e.by === 1 && e.to === 2) && S.ev.some(e => e.k === 'landed')); assert.equal(S.throws.length, 0);
+});
+check('deep tar round a nucleus swallows a full throw, and thin tar does not, sooner with a pull on it', () => {
+  const fall = (depth, pull) => { const { S, r } = late(); if (pull) G.setPull(S, 1, r.x, r.y); G.throwTar(S, 1, 2); run(S, 6.9); for (let i = 0; i < G.N; i++) if (S.o[i] === 2) S.m[i] = depth; for (let t = 1; t <= 20; t++) { run(S, 1); if (!S.minds[2].alive) return t; } return 99; };
+  assert.equal(fall(8, true), 99); assert.equal(fall(8, false), 99); const alone = fall(1, false), pulled = fall(1, true); assert(pulled < alone && alone <= 20, `${pulled} ${alone}`);
+});
+check('a rival that is thrown at pulls home, and rivals throw too', () => {
+  const { S, r } = late(); S.minds[2].ai = true; G.throwTar(S, 1, 2); run(S, 1.2); assert(S.minds[2].pulls.length === 1 && S.minds[2].pulls[0].x === r.x && S.minds[2].pulls[0].y === r.y);
+  const B = late().S; B.minds[1].min = 0; B.minds[2].ai = true; B.minds[2].min = 1000; for (let i = 0; i < G.N; i++) if (B.o[i] === 2) B.m[i] = 12; run(B, 2); assert(B.ev.some(e => e.k === 'thrown' && e.by === 2 && e.to === 1));
+});
+check('a throw survives saving, costs nothing if its target is gone, and stays out of the campaign', () => {
+  const { S } = late(); G.throwTar(S, 1, 2); run(S, 2); const L = G.load(JSON.parse(JSON.stringify(G.save(S)))); assert.equal(L.throws.length, 1); assert(Math.abs(L.throws[0].in - S.throws[0].in) < 0.01);
+  S.minds[2].alive = false; run(S, 0.2); assert.equal(S.throws.length, 0); assert(S.minds[1].min >= 5000); assert.equal(S.minds[1].threw, 0);
+  const C = require('./town.js').newChapter(0, 'standard'); C.t = 999; C.minds[1].min = 9999; assert(G.canThrow(C, 1));
+});
 const grown = (S, k, type, i) => { S.minds[k].min = S.minds[k].heat = 500; const r = G.build(S, k, type, i); assert(r.ok, r.err); const b = G.getB(S, S.b[i]); b.prog = 1; return b; };
 // A wall of rival tar five cells from your spire
 function facing() {
@@ -113,6 +143,74 @@ check('a husk asks once, and listening adds a pull', () => {
 check('with every pull in use, a new one moves a full one first', () => {
   const S = quiet(G.newGame(5, 'standard')), n = nucOf(S, 1); G.setPull(S, 1, n.x + 6, n.y); G.setPull(S, 1, n.x, n.y); run(S, 0.2);
   S.minds[1].pulls[1].fill = 1; const keep = S.minds[1].pulls[0]; const r = G.setPull(S, 1, n.x, n.y + 5); assert.equal(r.moved, 2); assert(S.minds[1].pulls.includes(keep));
+});
+/* ---------- strains ---------- */
+const { CRUST, ACID, QUICK } = G;
+const paint = (S, k, strain, test) => { let n = 0; for (let i = 0; i < G.N; i++) if (S.o[i] === k && test(G.X(i), G.Y(i))) { S.s[i] = strain; n++; } return n; };
+check('tar stays plain and mineral is not spent unless you ask for a strain', () => {
+  const { S, n } = bridged(); S.minds[1].min = 500; G.setPull(S, 1, n.x + 17, n.y); run(S, 10); assert.equal(S.s.reduce((a, b) => a + b, 0), 0); assert(S.minds[1].min >= 500);
+});
+check('a pull with a strain turns the tar around it for 2 mineral a cell, and never takes your last 60', () => {
+  const { S, n } = bridged(), M = S.minds[1]; M.min = 100; G.setPull(S, 1, n.x + 17, n.y, QUICK); run(S, 12);
+  const c = S.s.filter(q => q === QUICK).length; assert.equal(c, 20); assert.equal(Math.round(M.min), 60); assert.equal(S.s[at(n.x + 17, n.y)], QUICK);
+});
+check('Crust sets: it does not flow away, and holds far longer than plain tar', () => {
+  const { S, n } = bridged(); paint(S, 1, CRUST, x => x >= n.x + 14); G.setPull(S, 1, n.x - 5, n.y); const sum = () => { let q = 0; for (let y = -3; y <= 3; y++) for (let x = 14; x <= 20; x++) q += S.m[at(n.x + x, n.y + y)]; return q; }, was = sum(); run(S, 10); assert(sum() > was * 0.8, `${sum()} of ${was}`);
+  const last = strain => { const { S, n } = bridged(); S.minds[2].alive && (S.minds[2].pulls = []); for (let y = -3; y <= 3; y++) for (let x = 21; x <= 23; x++) { S.o[at(n.x + x, n.y + y)] = 2; S.m[at(n.x + x, n.y + y)] = 8; } S.d.fill(0); paint(S, 1, strain, x => x >= n.x + 14); let t = 0; while (S.o[at(n.x + 17, n.y)] === 1 && t < 120) { for (let y = -3; y <= 3; y++) for (let x = 21; x <= 23; x++) if (S.o[at(n.x + x, n.y + y)] === 2) S.m[at(n.x + x, n.y + y)] = 8; run(S, 0.5); t += 0.5; } return t; };
+  const plain = last(0), crust = last(CRUST); assert(crust > plain * 1.8, `crust ${crust} s, plain ${plain} s`);
+});
+check('an Acid pull eats a way through rock that other pulls cannot take, but never the rim', () => {
+  const ridge = () => { const { S, n } = bridged(); for (let y = 0; y < G.H; y++) for (let x = 22; x <= 23; x++) S.ter[at(n.x + x, y)] = G.ROCK; for (let y = -3; y <= 3; y++) for (let x = 24; x <= 30; x++) { const i = at(n.x + x, n.y + y); S.ter[i] = 0; S.org[i] = S.ore[i] = 0; } S.minds[1].min = 900; return { S, n }; };
+  const a = ridge(), land = a.S.land; assert(G.setPull(a.S, 1, a.n.x + 27, a.n.y, ACID).ok); run(a.S, 60); assert.equal(a.S.o[at(a.n.x + 27, a.n.y)], 1); assert(a.S.land > land);
+  const b = ridge(); G.setPull(b.S, 1, b.n.x + 27, b.n.y); run(b.S, 60); assert.notEqual(b.S.o[at(b.n.x + 27, b.n.y)], 1);
+  assert(G.setPull(a.S, 1, 0, 0, ACID).err);
+});
+check('a severed piece of Quick follows your pulls, a plain one does not, and it wakes after 40 s', () => {
+  const go = strain => { const { S, n } = bridged(); paint(S, 1, strain, x => x >= n.x + 13); for (let y = -3; y <= 3; y++) for (let x = 21; x <= 32; x++) { const i = at(n.x + x, n.y + y); S.ter[i] = 0; S.org[i] = S.ore[i] = 0; S.o[i] = S.m[i] = 0; } G.cut(S, 1, n.x + 9, n.y - 3, n.x + 9, n.y + 3); G.letGo(S, 1); S.minds[1].pulls = []; G.setPull(S, 1, n.x + 30, n.y); return { S, n }; };
+  const q = go(QUICK); let there = 0; for (let t = 1; t <= 8 && !there; t++) { run(q.S, 1); if (q.S.o[at(q.n.x + 29, q.n.y)] === 1) there = t; } assert(there, 'raiders arrive'); assert(q.S.pieces.some(p => p.raid));
+  const w = go(QUICK); w.S.minds[1].pulls = []; run(w.S, 38); assert.equal(w.S.woken, 0); run(w.S, 4); assert.equal(w.S.woken, 1);
+  const p = go(0); run(p.S, 8); assert.notEqual(p.S.o[at(p.n.x + 29, p.n.y)], 1);
+});
+const evolved = form => { const b = bridged(), M = b.S.minds[1]; M.form = form; return b; };
+check('you evolve once: after 5 minutes, with 300 cells turned and 1,500 mineral', () => {
+  const { S } = bridged(), M = S.minds[1]; M.min = 1600; assert(/300/.test(G.canEvolve(S, 1, 'reef'))); M.turned2 = [0, 300, 0, 0]; assert.equal(G.canEvolve(S, 1, 'reef'), 'Too early'); S.t = 301; assert(/300/.test(G.canEvolve(S, 1, 'pack')));
+  assert(G.evolve(S, 1, 'reef').ok); assert.equal(M.min, 100); assert.equal(G.canEvolve(S, 1, 'bastion'), 'Closed to you'); assert.equal(G.canEvolve(S, 1, 'reef'), 'Yours');
+});
+check('Reef walls grow coral', () => { const { S, n } = evolved('reef'); paint(S, 1, CRUST, x => x >= n.x + 14); S.minds[1].pulls = []; const was = S.org.reduce((a, b) => a + b, 0); run(S, 30); let near = 0; for (let y = -4; y <= 4; y++) near += S.org[at(n.x + 21, n.y + y)]; assert(near > 1, String(near)); });
+check('a Bastion piece never wakes', () => { const { S, n } = evolved('bastion'); paint(S, 1, CRUST, x => x >= n.x + 13); G.cut(S, 1, n.x + 9, n.y - 3, n.x + 9, n.y + 3); G.letGo(S, 1); run(S, 60); assert.equal(S.woken, 0); assert.equal(S.o[at(n.x + 17, n.y)], 1); assert(S.pieces[0].held); });
+check('Pack raiders last 100 s', () => { const { S, n } = evolved('pack'); paint(S, 1, QUICK, x => x >= n.x + 13); G.cut(S, 1, n.x + 9, n.y - 3, n.x + 9, n.y + 3); G.letGo(S, 1); G.step(S); assert(S.pieces[0].left > 98); });
+const front = (S, n, m) => { for (let y = -3; y <= 3; y++) for (let x = 21; x <= 26; x++) { const i = at(n.x + x, n.y + y); S.o[i] = 2; S.m[i] = m; S.ter[i] = 0; S.d[i] = 0; } };
+check('Sapper digests a rival organ for its mineral', () => {
+  const { S, n } = evolved('sapper'); front(S, n, 0.4); paint(S, 1, ACID, x => x >= n.x + 14); for (let y = -3; y <= 3; y++) S.m[at(n.x + 20, n.y + y)] = 9; const i = at(n.x + 21, n.y); S.buildings.push({ id: 900, type: 'heart', i, x: n.x + 21, y: n.y, owner: 2, prog: 1, cd: 0 }); S.b[i] = 900; S.minds[1].hold = 1e6;
+  const was = S.minds[1].min; run(S, 3); assert(!G.getB(S, 900)); assert(S.minds[1].min >= was + 90, `${S.minds[1].min} from ${was}`);
+});
+check('Blight poisons the ground Acid dies on, for others only', () => {
+  const { S, n } = evolved('blight'), i = at(n.x + 19, n.y); S.s[i] = ACID; G.inner.kill(S, i); assert(S.bane[i] > 40); S.o[i] = 2; S.m[i] = 3; const j = at(n.x + 19, n.y + 2); S.bane[j] = 45; S.baneBy[j] = 1; const mine = S.m[j]; run(S, 3); assert(S.o[i] !== 2 || S.m[i] < 2.6); assert(S.m[j] > mine - 0.6);
+});
+check('Mimic raiders pass through rival tar unharmed', () => {
+  const go = form => { const { S, n } = evolved(form); front(S, n, 9); for (let y = -3; y <= 3; y++) for (let x = 27; x <= 33; x++) { const i = at(n.x + x, n.y + y); S.ter[i] = 0; S.o[i] = S.m[i] = S.org[i] = S.ore[i] = 0; } paint(S, 1, QUICK, x => x >= n.x + 13); G.cut(S, 1, n.x + 9, n.y - 3, n.x + 9, n.y + 3); G.letGo(S, 1); S.minds[1].pulls = []; G.setPull(S, 1, n.x + 31, n.y); let past = false; for (let t = 0; t < 10 && !past; t++) { run(S, 1); for (let y = -4; y <= 4; y++) for (let x = 27; x <= 34; x++) if (S.o[at(n.x + x, n.y + y)] === 1) past = true; } return past; };
+  assert(go('mimic'), 'through'); assert(!go(null), 'and nobody else is');
+});
+check('raiders you let go stay loose beside you, even with Deep roots, and reach a rival', () => {
+  const { S, n } = bridged(), M = S.minds[1]; M.tech.roots = true; S.minds[2].alive && (S.minds[2].pulls = []);
+  for (let y = -8; y <= 8; y++) for (let x = 8; x <= 26; x++) { const i = at(n.x + x, n.y + y); if (S.b[i] < 0 && S.o[i] !== 2) { S.ter[i] = G.GROUND; S.o[i] = 1; S.m[i] = 5; S.d[i] = 0; S.s[i] = QUICK; } }
+  G.setPull(S, 1, n.x + 17, n.y); const r = G.release(S, 1, n.x + 17, n.y); assert(r.ok, r.err); assert.equal(M.pulls.length, 0);
+  run(S, 6); const p = S.pieces.find(p => p.owner === 1 && p.raid); assert(p && p.n > 40, `${p && p.n} cells loose after 6 s`);
+});
+check('Crust stands while its pull tends it, crumbles once the pull is gone, and Acid eats through it', () => {
+  const left = tend => { const { S, n } = bridged(); for (let y = -3; y <= 3; y++) for (let x = 21; x <= 32; x++) { const i = at(n.x + x, n.y + y); if (S.o[i] === 2 && S.b[i] < 0) { S.o[i] = 0; S.m[i] = 0; } } S.minds[1].min = 0; if (tend) G.setPull(S, 1, n.x + 17, n.y, CRUST); const was = paint(S, 1, CRUST, (x, y) => Math.abs(x - n.x - 17) < 3 && Math.abs(y - n.y) < 3); run(S, 150); return S.s.filter(q => q === CRUST).length / was; };
+  const bitten = strain => { const { S, n } = bridged(); S.minds[1].pulls = []; S.minds[2].pulls = []; paint(S, 1, CRUST, x => x >= n.x + 14); for (let y = -3; y <= 3; y++) for (let x = 21; x <= 23; x++) { const i = at(n.x + x, n.y + y); S.o[i] = 2; S.m[i] = 8; S.s[i] = strain; } const sum = () => { let q = 0; for (let i = 0; i < G.N; i++) if (S.o[i] === 1 && G.X(i) >= n.x + 14) q += S.m[i]; return q; }, was = sum(); run(S, 3); return was - sum(); };
+  const acid = bitten(ACID), plain = bitten(0); assert(acid > plain * 2, `Acid took ${acid}, plain ${plain}`);
+  const kept = left(true), gone = left(false); assert(kept > 0.8, `${kept} kept`); assert(gone < 0.6, `${gone} left untended`);
+});
+check('a nucleus is never strained, so a siege of Acid can end', () => {
+  const { S, n } = bridged(); S.minds[1].min = 9000; S.t = 300; paint(S, 1, ACID, () => false); G.setPull(S, 1, n.x + 2, n.y, ACID); run(S, 20);
+  assert(S.s.some((q, i) => q === ACID && S.o[i] === 1), 'nothing turned'); assert.strictEqual(S.s[n.i], 0);
+});
+check('strains and forms survive a save', () => { const { S, n } = evolved('reef'); paint(S, 1, ACID, x => x >= n.x + 14); G.setPull(S, 1, n.x + 17, n.y, ACID); const L = G.load(JSON.parse(JSON.stringify(G.save(S)))); assert.deepEqual([...L.s], [...S.s]); assert.equal(L.minds[1].pulls[0].strain, ACID); assert.equal(L.minds[1].form, 'reef'); run(L, 1); });
+check('fresh ore feeds a digester for more than four minutes, then runs out', () => {
+  const { S, n } = bridged(), a = at(n.x + 4, n.y); grown(S, 1, 'digester', at(n.x + 3, n.y)); S.ore[a] = G.T.ORE; const eat = G.T.EAT_ORE * 2.5;
+  run(S, 1); assert(S.ore[a] < G.T.ORE && S.ore[a] >= G.T.ORE - eat * 1.2, 'eaten at the digester’s pace'); assert(G.T.ORE / eat > 240);
 });
 check('every map has lodes and husks out of reach of both starts', () => {
   for (let s = 1; s <= 20; s++) { const S = G.newGame(s * 31, 'standard'); assert(S.husks.length >= 2 && S.ter.filter(t => t === G.LODE).length >= 6, 'seed ' + s * 31); }
@@ -158,7 +256,16 @@ check('a cut you made stays open however much tar presses on it, until you pull 
   const press = (S, n) => { for (let i = 0; i < G.N; i++) if (S.o[i] === 1 && !(S.d[i] > 0) && G.X(i) > n.x + 2) S.m[i] = 9; };
   const a = letLoose(); for (let t = 0; t < 120; t++) { press(a.S, a.n); G.step(a.S); assert.equal(a.S.pieces.length, 1, 'closed after ' + t / 10 + ' s'); }
   const c = letLoose(); G.setPull(c.S, 1, c.n.x + 24, c.n.y); run(c.S, 12); assert.equal(c.S.pieces.length, 1, 'a pull past the piece closed the cut');
+  const e = letLoose(); let edge = 0; for (let i = 0; i < G.N; i++) if (e.S.o[i] === 1 && e.S.d[i] > 0 && G.Y(i) === e.n.y) edge = Math.max(edge, G.X(i)); G.setPull(e.S, 1, edge + 1, e.n.y); run(e.S, 12); assert.equal(e.S.pieces.length, 1, 'a pull right beside the piece closed the cut');
   const b = letLoose(); G.setPull(b.S, 1, b.n.x + 17, b.n.y); run(b.S, 13); assert.equal(b.S.pieces.length, 0); assert.equal(b.S.woken, 0); assert.equal(b.S.apart, null);
+});
+check('a click right beside a piece adrift, or on the count over it, pulls onto it, and one further off does not', () => {
+  const { S, n } = letLoose(); run(S, 1); const on = g => { const i = at(g.x | 0, g.y | 0); return S.o[i] === 1 && S.d[i] > 0; }, p = S.pieces[0]; let edge = 0; for (let i = 0; i < G.N; i++) if (S.o[i] === 1 && S.d[i] > 0 && G.Y(i) === n.y) edge = Math.max(edge, G.X(i));
+  assert(on(G.grip(S, 1, edge + 1.5, n.y + 0.5))); assert(on(G.grip(S, 1, p.x, p.y))); assert.deepEqual(G.grip(S, 1, edge + 4.5, n.y + 0.5), { x: edge + 4.5, y: n.y + 0.5 });
+});
+check('tar you win in a fight does not bridge a cut you are keeping open', () => {
+  const { S, n } = letLoose(); run(S, 2); for (let y = n.y - 1; y <= n.y + 1; y++) { const i = at(n.x + 9, y); S.o[i] = 2; S.m[i] = 0.3; S.d[i] = 0; } for (let i = 0; i < G.N; i++) if (S.o[i] === 1) S.m[i] = 9;
+  for (let t = 0; t < 80; t++) { G.step(S); assert.equal(S.pieces.length, 1, 'bridged after ' + t / 10 + ' s'); }
 });
 check('a young piece sends you tar by its size, without losing any, and stops when it turns', () => {
   const { S } = letLoose(); run(S, 16); const R = S.minds.find(m => m && m.parent === 1); R.ai = false; R.pulls = []; run(S, 0.1); assert(R.close);

@@ -70,6 +70,9 @@ button:focus-visible, input:focus-visible + span { outline: 3px solid var(--ambe
 #tools .poor canvas { opacity: .4; } #tools .poor .cost { opacity: .75; }
 #tools .want { box-shadow: inset 0 0 0 3px var(--you); animation: want 1.1s ease-in-out infinite alternate; } @keyframes want { to { box-shadow: inset 0 0 0 3px transparent; } }
 #pulls { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; } #pulls button { font-size: 13px; font-weight: 600; line-height: 1; padding: 6px 12px; border-radius: 10px; background: linear-gradient(90deg, #235650 var(--p), var(--pitch-2) var(--p)); color: var(--bone); } #pulls .full { background: var(--bone); color: var(--pitch); } #pulls .free { background: none; box-shadow: inset 0 0 0 1.5px #4a4552; color: var(--dim); cursor: default; }
+#mix { display: flex; justify-content: center; align-items: center; gap: 4px; margin-bottom: 6px; font-size: 13px; } #mix span { color: var(--dim); margin-right: 4px; } #mix button { display: flex; align-items: center; gap: 6px; font-weight: 600; line-height: 1; padding: 6px 11px; border-radius: 10px; background: var(--pitch-2); } #mix button:hover { background: #35303f; } #mix button[aria-pressed="true"] { background: var(--bone); color: var(--pitch); }
+#mix i { width: 10px; height: 10px; border-radius: 50%; background: var(--you); box-shadow: 0 0 0 1.5px var(--pitch); } #m-crust i { background: #e8d3a8; border-radius: 2px !important; } #m-acid i { background: #c6f24a; } #m-quick i { background: #cfe9ff; }
+#evolve { margin-top: 18px; } #evolve > p { margin: 2px 0 10px; font-size: 14px; color: var(--dim); }
 #tools hr { flex: 0 0 2px; border: 0; margin: 14px 4px; background: var(--pitch-2); }
 
 #adapt, #kin { position: fixed; left: 0; top: 96px; width: 432px; max-width: calc(100vw - 16px); max-height: calc(100vh - 108px - var(--dock, 180px)); scrollbar-width: thin; scrollbar-color: #4a4552 transparent; overflow-y: auto; padding: 16px 18px 18px; border-radius: 0 34px 34px 0; }
@@ -139,11 +142,11 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; font-w
     <div class="goal"><span id="g-minds"></span></div>
     <div id="minds"></div>
   </aside>
-  <section id="adapt" class="tar" hidden aria-label="Adaptations"><h2>Adaptations</h2><p id="a-note"></p><ul id="a-list"></ul></section>
+  <section id="adapt" class="tar" hidden aria-label="Adaptations"><h2>Adaptations</h2><p id="a-note"></p><ul id="a-list"></ul><div id="evolve" hidden><h2>Evolution</h2><p id="v-note"></p><ul id="v-list"></ul></div></section>
   <section id="kin" class="tar" hidden aria-label="Memories"><h2>Memories</h2><p>Lasting strengths you cannot learn yourself. Only a piece that has lived apart from you can.</p>
     <ol id="k-steps"><li><b>1. Let go</b>Sever a piece, or lose one</li><li><b>2. Let it live</b>It sends you tar while young, and learns</li><li><b>3. Take it back</b>Pull onto its nucleus</li></ol>
     <p id="k-note"></p><ul id="k-list"></ul><p id="k-heir"></p></section>
-  <div id="dock" class="tar"><div id="pulls" class="num" aria-label="Your pulls"></div><div id="hint" role="status"></div><div id="tools" role="toolbar" aria-label="Commands"></div></div>
+  <div id="dock" class="tar"><div id="pulls" class="num" aria-label="Your pulls"></div><div id="hint" role="status"></div><div id="mix" role="group" aria-label="What new pulls are made of" hidden><span>New pulls</span></div><div id="tools" role="toolbar" aria-label="Commands"></div></div>
   <section id="offer" class="tar" hidden aria-label="Husk"><h2>You have covered the husk of a dead mind</h2><p>Take one thing from it.</p><div id="o-list"></div></section>
   <section id="organ" class="tar" hidden aria-label="Organ"><strong id="g-name"></strong><p id="g-does"></p><p id="g-state" class="num"></p><button id="g-stoke" aria-pressed="false">Stoke</button><button id="g-drop">Dissolve</button></section>
   <div id="paused" hidden>Paused</div>
@@ -159,6 +162,7 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; font-w
     <dt>Depth</dt><dd>Thin tar tears easily. Firm tar holds. Deep tar spreads by itself and survives fissures.</dd>
     <dt>Eat</dt><dd>Coral becomes tar. Blue ore gives mineral for organs, and pale lodes never run out. Yellow vents give heat, which stokes organs.</dd>
     <dt>Split</dt><dd>A piece cut off from your nucleus wakes as a mind of its own. While it is young it sends you tar and learns things you cannot. Then it turns on you, unless you take it back.</dd>
+    <dt>Change</dt><dd>From minute four, mineral turns tar into Crust that walls, Acid that eats rock, or Quick that raids on its own. Once a game, you can evolve one of them.</dd>
     <dt>Win</dt><dd>Hold 40% of the ground and be the only mind left. Take a rival’s nucleus and all of it becomes you.</dd>
   </dl>
   <fieldset><legend>Planet</legend><div class="seg" id="diff">
@@ -169,7 +173,7 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { padding: 0 0 6px; font-w
   <div class="row"><button class="go" id="b-learn">Learn to play</button><button class="quiet" id="b-start">Land on the planet</button><button class="quiet" id="b-resume" hidden>Back to the game</button></div>
   <fieldset><legend>Campaign: first contact</legend><p class="note">No other mind is here. Then the settlers land, with walls and fire. What you remember carries over between chapters.</p><div id="c-list" class="list"></div></fieldset>
   <details id="moments"><summary>Start from a later moment</summary><p class="note">Taken from real games on Standard. They do not count toward the campaign.</p><div id="m-list" class="list"></div></details>
-  <p style="font-size:14px;color:var(--dim)">Drag or WASD to move, scroll or pinch to zoom, Space to pause, 1 to 5 for organs, E to stoke, X to sever, T for adaptations, M for memories, V for depth, F to find your nucleus. Right-click always pulls.</p>
+  <p style="font-size:14px;color:var(--dim)">Drag or WASD to move, scroll or pinch to zoom, Space to pause, 1 to 5 for organs, E to stoke, X to sever, C to change strain, G to send raiders, R to throw, T for adaptations and evolution, M for memories, V for depth, F to find your nucleus. Right-click always pulls.</p>
   <div class="row"><button class="quiet" id="b-tips" aria-pressed="true">Tips are on</button></div>
 </section>
 
