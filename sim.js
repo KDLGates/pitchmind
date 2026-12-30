@@ -42,7 +42,7 @@ const T = {
   GNAW: 2.5,        // seconds for one acid cell to eat one cell of rock
   RAID: 40,         // seconds a severed piece of Quick still answers to you
   EVOLVE: 1500,     // mineral for your one evolution
-  EVOLVE_AT: 300,   // seconds into a game before anyone can
+  EVOLVE_AT: 300, STRAIN_AT: 240, SENT: 90,   // seconds into a game before anyone can
   RIPE: 300,        // cells you must have turned into a strain before you can evolve it
   BANE: 45,         // seconds blighted ground stays poisonous
   FEED: 0.08,       // tar a young piece of yours sends you for each cell it holds
@@ -1185,10 +1185,13 @@ function weakLinks(S, k, least) {
 
 /* ---------- rival minds ---------- */
 // What a rival makes of its mineral. Its temper leans to one strain, and it evolves that one when it can.
-const LEAN = { hungry: QUICK, vengeful: ACID, cunning: QUICK, patient: CRUST }, WAYS = { [CRUST]: ['reef', 'bastion'], [ACID]: ['sapper', 'blight'], [QUICK]: ['pack', 'mimic'] };
+const LEAN = { hungry: [ACID, ACID, QUICK, CRUST], vengeful: [ACID, QUICK, QUICK, CRUST], cunning: [QUICK, QUICK, ACID, CRUST], patient: [CRUST, CRUST, ACID, QUICK] };
+const WAYS = { [CRUST]: ['reef', 'bastion'], [ACID]: ['sapper', 'blight'], [QUICK]: ['pack', 'mimic'] };
+const lean = (S, M) => M.lean || (M.lean = pick(S, LEAN[M.temper || 'hungry']));
+const canStrain = S => !S.lesson && !S.town && S.t >= T.STRAIN_AT;
 function taste(S, k, what) {
-  const M = S.minds[k], lean = LEAN[M.temper || 'hungry']; if (S.lesson || S.town || M.min < floorOf(M) + 190) return 0;
-  return what === 'wall' ? CRUST : what === 'strike' ? (lean === CRUST ? ACID : lean) : what === 'feed' && lean === QUICK && !ripe(M, QUICK) ? QUICK : 0;
+  const M = S.minds[k]; if (!canStrain(S) || M.min < floorOf(M) + 190) return 0; const q = lean(S, M);
+  return what === 'wall' ? CRUST : what === 'strike' ? (q === CRUST ? 0 : q) : what === 'feed' && !ripe(M, q) && q !== CRUST ? q : 0;
 }
 function plan(S, k, F) {
   const M = S.minds[k]; if (S.lesson || S.town) return;
@@ -1197,7 +1200,7 @@ function plan(S, k, F) {
   if (!M.form && best) evolve(S, k, pick(S, WAYS[best]));
   // send raiders: a full pool of Quick within reach of somebody's nucleus is let go, and pulled onto it
   const foes = S.minds.filter(E => E && E.alive && E.id !== k && !atPeace(S, M, E) && (S.t > DIFF[S.diff].truce || M.parent || E.parent));
-  if (!foes.length || M.cells < 250 || S.pieces.some(p => p.owner === k && p.raid) || S.t - (M.sent || 0) < 60) return;
+  if (!foes.length || M.cells < 250 || S.pieces.some(p => p.owner === k && p.raid) || S.t - (M.sent || 0) < T.SENT) return;
   for (const p of M.pulls) { if (p.fill < 0.8 || S.s[p.y * W + p.x] !== QUICK) continue;
     const e = foes.map(E => getB(S, E.nuc)).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0]; if (Math.hypot(e.x - p.x, e.y - p.y) > 32) continue;
     if (release(S, k, p.x, p.y).ok) { M.sent = S.t; M.pulls = M.pulls.filter(q => q !== p); setPull(S, k, e.x, e.y); const q = M.pulls[M.pulls.length - 1]; q.urgent = true; q.raid = true; return; }
@@ -1245,7 +1248,7 @@ function think(S, k) {
   }
   // outweighed, a patient mind walls off the nearest front
   const over = S.minds.find(E => E && E.alive && E.id !== k && !atPeace(S, M, E) && E.mass > M.mass * 1.15);
-  if (over && LEAN[M.temper] === CRUST && inner.taste(S, k, 'wall')) { let at = -1, bd = 1e9; for (let n = 0; n < 400; n++) { const i = src[rint(S, src.length)][0]; if (S.s[i] === CRUST || Math.hypot(X(i) - nuc.x, Y(i) - nuc.y) < 8) continue; const e = getB(S, over.nuc), q = Math.hypot(X(i) - e.x, Y(i) - e.y); if (q < bd) { bd = q; at = i; } } if (at >= 0) aims.push({ s: 5, i: at, wall: true }); }
+  if (over && lean(S, M) === CRUST && inner.taste(S, k, 'wall')) { let at = -1, bd = 1e9; for (let n = 0; n < 400; n++) { const i = src[rint(S, src.length)][0]; if (S.s[i] === CRUST || Math.hypot(X(i) - nuc.x, Y(i) - nuc.y) < 8) continue; const e = getB(S, over.nuc), q = Math.hypot(X(i) - e.x, Y(i) - e.y); if (q < bd) { bd = q; at = i; } } if (at >= 0) aims.push({ s: 5, i: at, wall: true }); }
   if (S.town && M.mass > 110) { const i = town.target(S, F); if (i >= 0) aims.push({ s: 3.2, i }); } // it hates what you hated
   // a beaten mind in reach gets everything, so that games end
   const prey = !S.lesson && S.minds.find(E => E && E.alive && E.id !== k && !atPeace(S, M, E) && E.cells < 200 && M.mass > E.mass * 6 && F[getB(S, E.nuc).i] < 40 && (S.t > DIFF[S.diff].truce || M.parent || E.parent));
@@ -1336,5 +1339,5 @@ const residue = {
 };
 const inner = { residue, taste, rnd, pick, distField, kill, did, defMul, NB4, NB8, perish, repath, clearMind, setTown(t) { town = t; } }; // for town.js
 Object.assign(root, { inner, W, H, N, DT, INF, GROUND, ROCK, BRINE, VENT, LODE, T, STRAINS, FORMS, CRUST, ACID, QUICK, DIFF, FACILITIES, STOKE, TECH, PAIRS, OTHER, HUSK, MEMORY, LESSON, YOUNG, HOME, TEMPERS, THROW, X, Y, inside, line,
-  newGame, newLesson, regrow, letGo, grip, learning, sends, lessons, level, step, setPull, setStrain, movePull, clearPull, nextMove, route, maxPulls, stoke, dissolve, refund, useHusk, heir, thoughts, temperOf, atPeace, cost, canPlace, build, canResearch, research, cut, throwCost, canThrow, throwTar, release, canEvolve, evolve, ripe, addQuake, weakLinks, count, getB, save, load });
+  newGame, newLesson, regrow, letGo, grip, learning, sends, lessons, level, step, setPull, setStrain, movePull, clearPull, nextMove, route, maxPulls, stoke, dissolve, refund, useHusk, heir, thoughts, temperOf, atPeace, cost, canPlace, build, canResearch, research, cut, throwCost, canThrow, throwTar, release, canStrain, canEvolve, evolve, ripe, addQuake, weakLinks, count, getB, save, load });
 })(typeof module !== 'undefined' && module.exports ? module.exports : (window.Sim = {}));
