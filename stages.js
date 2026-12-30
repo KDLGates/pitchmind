@@ -31,7 +31,7 @@ const STAGES = [
     when: S => close(S) && kin(S).some(m => Sim.lessons(S, m).length && m.cells > 40), look: S => spot(nuc(S, kin(S).find(m => Sim.lessons(S, m).length).id)) },
   { id: 'behind', name: 'Outgrown', note: 'Another mind is half as big again as you. Is there a way back?', from: { style: 'steady' },
     when: S => S.t > 270 && top(S) && S.minds[1].cells > 350 && top(S).mass > S.minds[1].mass * 1.5 && top(S).mass < S.minds[1].mass * 2, look: S => spot(nuc(S, 1)) },
-  { id: 'crowd', name: 'Too many minds', note: 'Three others share the planet with you, and at least one of them used to be you.', from: { style: 'splitter' },
+  { id: 'crowd', name: 'Too many minds', note: 'Several others share the planet with you, and at least one of them used to be you.', from: { style: 'splitter' },
     when: S => close(S) && foes(S).filter(m => m.cells > 40).length >= 3 && kin(S).length && S.minds[1].cells > 300, look: S => spot(nuc(S, 1)) },
   { id: 'brink', name: 'On the brink', note: 'Your nucleus is failing. If it falls, you go on as a piece you lost.', from: { style: 'splitter' },
     when: S => nuc(S, 1) && nuc(S, 1).hp < 42 && Sim.heir(S), look: S => spot(nuc(S, 1)) },
